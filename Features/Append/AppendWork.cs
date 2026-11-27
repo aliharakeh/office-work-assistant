@@ -55,6 +55,15 @@ namespace OfficeWorkAssistant.Features.Append
             foreach (var h in headers)
                 ExcelFile.AddColumn(output, h);
             int shift = withSource ? 1 : 0;
+            // Each output column stands for its input columns, whichever sheet each came from.
+            for (var c = 0; c < map.Count; c++)
+            {
+                for (var t = 0; t < inputs.Count; t++)
+                {
+                    if (map[c][t] >= 0)
+                        SheetOrigin.CopyColumn(inputs[t].Columns[map[c][t]], output.Columns[c + shift]);
+                }
+            }
 
             for (var t = 0; t < inputs.Count; t++)
             {
@@ -70,6 +79,7 @@ namespace OfficeWorkAssistant.Features.Append
                         dest[c + shift] = from >= 0 ? row[from] : DBNull.Value;
                     }
                     output.Rows.Add(dest);
+                    SheetOrigin.CopyRow(row, dest);
                 }
             }
             return output;

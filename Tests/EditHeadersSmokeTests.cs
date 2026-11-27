@@ -84,7 +84,9 @@ internal static class EditHeadersSmokeTests
             var loaded = ExcelFile.Load(source, null, 0, false);
             Check(loaded.Table.Rows.Count == 2 && loaded.TotalRows == 2, "Headerless load lost a row.");
             Check(Convert.ToDouble(loaded.Table.Rows[0][0]) == 12 && loaded.Table.Rows[0][1] is DateTime, "First row types lost.");
-            Check(ExcelFile.Header(loaded.Table.Columns[0]) == "", "Headerless load has a name.");
+            Check(ExcelFile.Header(loaded.Table.Columns[0]) == "A" && ExcelFile.Header(loaded.Table.Columns[1]) == "B" &&
+                ExcelFile.IsGeneratedHeader(loaded.Table.Columns[0]) && ExcelFile.RealHeader(loaded.Table.Columns[0]) == "",
+                "Headerless load is not named by column letter.");
             Check(ExcelFile.Load(source, null, 1, false).Truncated, "Preview limit failed.");
             Check(ExcelFile.Load(source, null).Table.Rows.Count == 1, "Default load behavior changed.");
 
@@ -106,7 +108,8 @@ internal static class EditHeadersSmokeTests
             var reread = ExcelFile.Load(output, null).Table;
             Check(reread.Rows.Count == 2 && ExcelFile.Header(reread.Columns[1]) == "Field_B", "Pipeline round-trip failed.");
             ExcelFile.Save(result, output);
-            Check(ExcelFile.Header(ExcelFile.Load(output, null).Table.Columns[2]) == "", "Blank header did not survive save/load.");
+            var blank = ExcelFile.Load(output, null).Table.Columns[2];
+            Check(ExcelFile.RealHeader(blank) == "" && ExcelFile.Header(blank) == "C", "Blank header did not survive save/load.");
             Console.WriteLine("Edit headers: " + checks + " checks passed.");
         }
         finally { Directory.Delete(folder, true); }

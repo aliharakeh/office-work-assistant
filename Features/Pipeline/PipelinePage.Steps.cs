@@ -56,11 +56,14 @@ namespace OfficeWorkAssistant.Features.Pipeline
             public string Problem;
             public TextBox LoadPath;
             public ComboBox LoadSheet;
-            public CheckBox LoadFirstRowIsData;
+            public TextBox LoadHeaderRow;
+            public CheckBox LoadNameBlank;
             public TextBox SavePath;
             public TextBox SaveSheet;
             public RadioButton SaveNewFile;
             public RadioButton SaveNewSheet;
+            public RadioButton SaveUpdate;
+            public FrameworkElement SaveFileFields;
         }
 
         static readonly Brush SectionBrush = Frozen(Color.FromRgb(0xDD, 0xE3, 0xE8));
@@ -502,18 +505,38 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 RefreshFields(node.Id);
             };
             panel.Children.Add(section.LoadSheet);
-            section.LoadFirstRowIsData = new CheckBox { Content = "No header row (first row is data)", Margin = new Thickness(0, 0, 0, 8) };
-            RoutedEventHandler headersChanged = (s, e) =>
+            panel.Children.Add(new TextBlock { Text = "Header row (0 = no header row)", Margin = new Thickness(0, 0, 0, 2) });
+            section.LoadHeaderRow = new TextBox { Width = 72, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) };
+            section.LoadHeaderRow.TextChanged += (s, e) =>
             {
                 var load = node.Settings as LoadStepSettings;
-                if (_filling || load == null) return;
-                load.FirstRowIsData = section.LoadFirstRowIsData.IsChecked == true;
+                int headerRow;
+                if (_filling || load == null)
+                    return;
+                if (!int.TryParse(section.LoadHeaderRow.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out headerRow) || headerRow > 1048576)
+                {
+                    section.Error.Text = "Enter the header row as a number: 1 for the first row, 0 when the sheet has no header row.";
+                    return;
+                }
+                if (headerRow == load.HeaderRow)
+                    return;
+                load.HeaderRow = headerRow;
                 StepChanged(node, null);
                 RefreshFields(node.Id);
             };
-            section.LoadFirstRowIsData.Checked += headersChanged;
-            section.LoadFirstRowIsData.Unchecked += headersChanged;
-            panel.Children.Add(section.LoadFirstRowIsData);
+            panel.Children.Add(section.LoadHeaderRow);
+            section.LoadNameBlank = new CheckBox { Content = "Name blank header cells by column letter", Margin = new Thickness(0, 0, 0, 8) };
+            RoutedEventHandler blankChanged = (s, e) =>
+            {
+                var load = node.Settings as LoadStepSettings;
+                if (_filling || load == null) return;
+                load.NameBlankHeaders = section.LoadNameBlank.IsChecked == true;
+                StepChanged(node, null);
+                RefreshFields(node.Id);
+            };
+            section.LoadNameBlank.Checked += blankChanged;
+            section.LoadNameBlank.Unchecked += blankChanged;
+            panel.Children.Add(section.LoadNameBlank);
         }
 
         void AddSaveFields(StepSection section, StackPanel panel)
@@ -521,20 +544,39 @@ namespace OfficeWorkAssistant.Features.Pipeline
             var node = section.Node;
             var group = "save" + node.Id;
             section.SaveNewFile = new RadioButton { Content = "New file (replaces it)", GroupName = group, Margin = new Thickness(0, 0, 0, 2) };
-            section.SaveNewSheet = new RadioButton { Content = "New sheet in a workbook", GroupName = group, Margin = new Thickness(0, 0, 0, 6) };
+            section.SaveNewSheet = new RadioButton { Content = "New sheet in a workbook", GroupName = group, Margin = new Thickness(0, 0, 0, 2) };
+            section.SaveUpdate = new RadioButton { Content = "Update the original sheet (changed cells only)", GroupName = group, Margin = new Thickness(0, 0, 0, 6) };
             RoutedEventHandler mode = (s, e) =>
             {
                 var save = node.Settings as SaveStepSettings;
                 if (_filling || save == null)
                     return;
-                save.Mode = section.SaveNewSheet.IsChecked == true ? SaveStepMode.NewSheet : SaveStepMode.NewFile;
+                save.Mode = section.SaveUpdate.IsChecked == true ? SaveStepMode.UpdateSheet
+                    : section.SaveNewSheet.IsChecked == true ? SaveStepMode.NewSheet : SaveStepMode.NewFile;
                 StepChanged(node, null);
                 RefreshFields(node.Id);
             };
             section.SaveNewFile.Checked += mode;
             section.SaveNewSheet.Checked += mode;
+            section.SaveUpdate.Checked += mode;
             panel.Children.Add(section.SaveNewFile);
             panel.Children.Add(section.SaveNewSheet);
+            panel.Children.Add(section.SaveUpdate);
+            var updateNote = new TextBlock
+            {
+                Text = "Writes each changed value back into the cell its row and column came from, in the files and sheets the Load steps read. " +
+                    "Columns the sheet does not have are added after its last column. Formula cells and everything else in the workbook stay as they are.",
+                Foreground = Brushes.Gray,
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            var fileFields = new StackPanel();
+            section.SaveFileFields = fileFields;
+            panel.Children.Add(updateNote);
+            panel.Children.Add(fileFields);
+            section.SaveUpdate.Tag = updateNote;
+            panel = fileFields;
 
             panel.Children.Add(new TextBlock { Text = "File (.xlsx)", Margin = new Thickness(0, 0, 0, 2) });
             var row = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
@@ -584,7 +626,11 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 if (load != null && section.LoadPath != null)
                 {
                     section.LoadPath.Text = load.Path ?? "";
-                    section.LoadFirstRowIsData.IsChecked = load.FirstRowIsData;
+                    string headerRow = load.HeaderRow.ToString(CultureInfo.InvariantCulture);
+                    if (section.LoadHeaderRow.Text.Trim() != headerRow)
+                        section.LoadHeaderRow.Text = headerRow;
+                    section.LoadNameBlank.IsChecked = load.NameBlankHeaders;
+                    section.LoadNameBlank.IsEnabled = load.HeaderRow > 0;
                     var sheets = SheetsOf(load, section);
                     var shown = section.LoadSheet.ItemsSource as string[];
                     if (shown == null || !SameSheets(shown, sheets))
@@ -599,6 +645,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
                         section.SaveSheet.Text = save.SheetName ?? "";
                     section.SaveNewFile.IsChecked = save.Mode == SaveStepMode.NewFile;
                     section.SaveNewSheet.IsChecked = save.Mode == SaveStepMode.NewSheet;
+                    section.SaveUpdate.IsChecked = save.Mode == SaveStepMode.UpdateSheet;
+                    bool update = save.Mode == SaveStepMode.UpdateSheet;
+                    section.SaveFileFields.Visibility = update ? Visibility.Collapsed : Visibility.Visible;
+                    ((FrameworkElement)section.SaveUpdate.Tag).Visibility = update ? Visibility.Visible : Visibility.Collapsed;
                 }
             }
             finally

@@ -58,7 +58,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
     public enum SaveStepMode
     {
         NewFile,
-        NewSheet
+        NewSheet,
+        // Write changed cells back into the sheets the rows were loaded from.
+        UpdateSheet
     }
 
     public sealed class LoadStepSettings
@@ -66,7 +68,33 @@ namespace OfficeWorkAssistant.Features.Pipeline
         public string Path { get; set; }
         // Blank = the first sheet.
         public string Sheet { get; set; }
-        public bool FirstRowIsData { get; set; }
+        // Older pipelines saved this instead of HeaderRow; reading true means no header row.
+        public bool FirstRowIsData
+        {
+            get { return HeaderRow == 0; }
+            set
+            {
+                if (value)
+                    HeaderRow = 0;
+                else if (HeaderRow == 0)
+                    HeaderRow = 1;
+            }
+        }
+        // Sheet row with the headers; 0 = no header row (columns are named A, B, C...).
+        public int HeaderRow { get; set; }
+        // A blank header cell is named by its column letter.
+        public bool NameBlankHeaders { get; set; }
+
+        public LoadStepSettings()
+        {
+            HeaderRow = 1;
+            NameBlankHeaders = true;
+        }
+
+        public bool ShouldSerializeFirstRowIsData()
+        {
+            return false;
+        }
     }
 
     public sealed class SaveStepSettings
@@ -752,11 +780,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
             {
                 if (string.IsNullOrWhiteSpace(load.Path))
                     return "Choose a file.";
-                return Path.GetFileName(load.Path) + (string.IsNullOrEmpty(load.Sheet) ? "" : " / " + load.Sheet);
+                return Path.GetFileName(load.Path) + (string.IsNullOrEmpty(load.Sheet) ? "" : " / " + load.Sheet) +
+                    (load.HeaderRow == 0 ? " (no header row)" : load.HeaderRow == 1 ? "" :
+                        " (headers in row " + load.HeaderRow.ToString(CultureInfo.InvariantCulture) + ")");
             }
             var save = s as SaveStepSettings;
             if (save != null)
             {
+                if (save.Mode == SaveStepMode.UpdateSheet)
+                    return "Updates the original sheets in place.";
                 if (string.IsNullOrWhiteSpace(save.Path))
                     return "Choose where to save.";
                 return Path.GetFileName(save.Path) + " / " + (save.SheetName ?? "") +
@@ -1059,6 +1091,14 @@ namespace OfficeWorkAssistant.Features.Pipeline
                                 (currentExcel.Mode == SaveStepMode.NewFile && otherExcel.Mode == SaveStepMode.NewFile))
                                 throw new InvalidOperationException("This step and '" + other.Title + "' both write " + path +
                                     ". Choose different output files (Excel steps may instead add new sheets).");
+                            if (currentExcel.Mode == SaveStepMode.UpdateSheet || otherExcel.Mode == SaveStepMode.UpdateSheet)
+                            {
+                                // Updates go in before new sheets; a new file would replace what they update.
+                                if (currentExcel.Mode == SaveStepMode.NewFile || otherExcel.Mode == SaveStepMode.NewFile)
+                                    throw new InvalidOperationException("This step and '" + other.Title + "' both write " + path +
+                                        ": one replaces the workbook that the other updates in place.");
+                                continue;
+                            }
                             if (string.Equals(currentExcel.SheetName.Trim(), otherExcel.SheetName.Trim(), StringComparison.OrdinalIgnoreCase))
                                 throw new InvalidOperationException("This step and '" + other.Title + "' both write sheet '" +
                                     currentExcel.SheetName.Trim() + "' in " + path + ".");
@@ -1072,6 +1112,24 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     result.Error = ex.Message;
                     return false;
                 }
+            }
+            var plans = new List<DataTable>();
+            PipelineNode firstUpdate = null;
+            foreach (var node in saves)
+            {
+                DataTable table;
+                if (!IsUpdate(node) || cache == null || !cache.TryGetValue(node.Id, out table))
+                    continue;
+                firstUpdate = firstUpdate ?? node;
+                foreach (var item in ResultItems(table))
+                    plans.Add(item.Table);
+            }
+            string conflict = SheetUpdate.Conflict(plans);
+            if (conflict != null)
+            {
+                result.FailedNodeId = firstUpdate.Id;
+                result.Error = conflict;
+                return false;
             }
             foreach (var target in targets)
             {
@@ -1107,9 +1165,41 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return excel != null && excel.Mode == SaveStepMode.NewSheet;
         }
 
+        // Save file in "Update original sheet" mode.
+        public static bool IsUpdate(PipelineNode node)
+        {
+            var excel = node.Settings as SaveStepSettings;
+            return node.Kind == PipelineStepKind.Save && excel != null && excel.Mode == SaveStepMode.UpdateSheet;
+        }
+
+        // For the run confirmation: what an update step will write, per sheet, and what it leaves out.
+        public static List<string> UpdateLines(PipelineNode node, IDictionary<string, DataTable> cache)
+        {
+            var lines = new List<string>();
+            DataTable table;
+            if (!IsUpdate(node) || cache == null || !cache.TryGetValue(node.Id, out table))
+                return lines;
+            var items = ResultItems(table);
+            foreach (var item in items)
+                foreach (var line in SheetUpdate.Describe(item.Table, true))
+                    lines.Add(items.Count > 1 ? item.Name + ": " + line : line);
+            return lines;
+        }
+
         public static IEnumerable<string> SaveTargetPaths(PipelineNode node, IDictionary<string, DataTable> cache)
         {
             DataTable table;
+            if (IsUpdate(node))
+            {
+                // The workbooks the rows came from, once each.
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (cache != null && cache.TryGetValue(node.Id, out table))
+                    foreach (var item in ResultItems(table))
+                        foreach (var path in SheetUpdate.Workbooks(item.Table))
+                            if (seen.Add(path))
+                                yield return path;
+                yield break;
+            }
             if (cache == null || !cache.TryGetValue(node.Id, out table))
             {
                 if (node.Kind != PipelineStepKind.SavePdf)
@@ -1130,7 +1220,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
         public static IEnumerable<string> ReplacementPaths(PipelineNode node, IDictionary<string, DataTable> cache)
         {
-            if (IsNewSheet(node))
+            if (IsNewSheet(node) || IsUpdate(node))
                 yield break;
             foreach (var path in SaveTargetPaths(node, cache))
                 if (File.Exists(path))
@@ -1156,10 +1246,17 @@ namespace OfficeWorkAssistant.Features.Pipeline
         static void WriteSaves(List<PipelineNode> saves, IDictionary<string, DataTable> cache,
             HashSet<string> replacements, PipelineRunResult result)
         {
+            // In-place updates go between the two: a new file never shares a path with an update
+            // (CheckSaveTargets refuses that), and a new sheet goes into a workbook after its update.
             var ordered = new List<PipelineNode>();
             foreach (var node in saves)
             {
-                if (!IsNewSheet(node))
+                if (!IsNewSheet(node) && !IsUpdate(node))
+                    ordered.Add(node);
+            }
+            foreach (var node in saves)
+            {
+                if (IsUpdate(node))
                     ordered.Add(node);
             }
             foreach (var node in saves)
@@ -1188,7 +1285,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     foreach (var item in items)
                     {
                         DataTable table = item.Table;
-                        if (node.Kind == PipelineStepKind.SaveText)
+                        if (IsUpdate(node))
+                        {
+                            table = SheetUpdate.Apply(table);
+                            foreach (var line in SheetUpdate.Describe(table, false))
+                                result.Written.Add("Updated " + line);
+                        }
+                        else if (node.Kind == PipelineStepKind.SaveText)
                         {
                             table = SaveTextWork.Write(table, replacements.Contains(item.TargetPath));
                             result.Written.Add(item.TargetPath);
@@ -1224,7 +1327,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     var s = (LoadStepSettings)node.Settings;
                     if (string.IsNullOrWhiteSpace(s.Path))
                         throw new InvalidOperationException("Choose a file to load.");
-                    return ExcelFile.Load(s.Path, string.IsNullOrEmpty(s.Sheet) ? null : s.Sheet, 0, !s.FirstRowIsData).Table;
+                    return ExcelFile.Load(s.Path, string.IsNullOrEmpty(s.Sheet) ? null : s.Sheet, 0, s.HeaderRow, s.NameBlankHeaders).Table;
                 }
                 case PipelineStepKind.LoadPdf:
                 {
@@ -1311,7 +1414,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     return FormatSheetWork.Run(input, FormatSheetToLetters((FormatSheetSettings)node.Settings, input, true));
                 }
                 case PipelineStepKind.Save:
-                    return first;
+                    return IsUpdate(node) ? SheetUpdate.Plan(first) : first;
                 default:
                     throw new InvalidOperationException("This step kind cannot process an individual input: " + node.Kind);
             }
@@ -1319,6 +1422,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
         public static string CheckSave(SaveStepSettings s)
         {
+            // Updates go back to the files the rows came from: there is nothing to choose.
+            if (s != null && s.Mode == SaveStepMode.UpdateSheet)
+                return null;
             if (s == null || string.IsNullOrWhiteSpace(s.Path))
                 return "Choose where to save.";
             // Writing a .xlsm through ClosedXML drops its macros, same rule as the save dialog.
@@ -1641,10 +1747,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
             if (string.IsNullOrWhiteSpace(name))
                 return null;
             var want = name.Trim();
-            // The real header wins over the binding id, so "Qty" never lands on "Qty_2".
+            // The real header wins over the binding id, so "Qty" never lands on "Qty_2", and over
+            // a made-up letter name, so a header "D" wins over blank column D.
             for (var i = 0; i < input.Columns.Count; i++)
             {
-                if (string.Equals(ExcelFile.Header(input.Columns[i]), want, StringComparison.OrdinalIgnoreCase))
+                if (!ExcelFile.IsGeneratedHeader(input.Columns[i]) &&
+                    string.Equals(ExcelFile.Header(input.Columns[i]), want, StringComparison.OrdinalIgnoreCase))
                     return FilterSortWork.ColumnLetter(i);
             }
             var col = ExcelFile.FindColumn(input, want);

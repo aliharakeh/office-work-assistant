@@ -25,6 +25,7 @@ namespace OfficeWorkAssistant.Features.FillColumns
             Visibility = Visibility.Collapsed
         };
         FillColumnsRule _result;
+        readonly DataTable _table;
         readonly TextBlock _hint = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) };
 
         FillRuleWindow(Window owner, IList<DataTable> inputs, int output, FillColumnsRule seed)
@@ -40,11 +41,9 @@ namespace OfficeWorkAssistant.Features.FillColumns
             MinWidth = 280;
             Width = 560;
 
-            var names = new List<string>();
-            foreach (DataColumn col in inputs[output].Columns)
-                names.Add(ExcelFile.Header(col));
-            _target.ItemsSource = names;
-            _target.Text = s.Target ?? "";
+            _table = inputs[output];
+            _target.ItemsSource = ExcelColumns.Labels(_table);
+            _target.Text = ExcelColumns.LabelFor(_table, s.Target ?? "");
             _when.Text = s.When ?? "";
             _value.Text = s.Value ?? "";
             FormulaField.WatchOptional(_when);
@@ -129,7 +128,7 @@ namespace OfficeWorkAssistant.Features.FillColumns
                 _error.Visibility = Visibility.Visible;
                 return;
             }
-            _result = new FillColumnsRule { Target = _target.Text.Trim(), When = _rows.SelectedIndex == 2 ? _when.Text : _rows.SelectedIndex == 1 ? EmptyCell : "", Value = _value.Text };
+            _result = new FillColumnsRule { Target = ExcelColumns.HeaderFromLabel(_table, _target.Text), When = _rows.SelectedIndex == 2 ? _when.Text : _rows.SelectedIndex == 1 ? EmptyCell : "", Value = _value.Text };
             DialogResult = true;
         }
     }

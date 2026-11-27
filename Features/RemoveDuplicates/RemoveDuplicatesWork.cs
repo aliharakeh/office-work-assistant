@@ -132,6 +132,7 @@ namespace OfficeWorkAssistant.Features.RemoveDuplicates
                 if (withCount)
                     dest[width] = (double)count[key];
                 output.Rows.Add(dest);
+                SheetOrigin.CopyRow(src, dest);
             }
             return output;
         }

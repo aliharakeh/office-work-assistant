@@ -3,6 +3,7 @@ using System.Data;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using OfficeWorkAssistant.Excel;
 using OfficeWorkAssistant.Expressions;
 
 namespace OfficeWorkAssistant.Features.ExcelProcessing
@@ -100,7 +101,8 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
         static GroupBox SideBox(string header, DataTable table, string column, string split, string formula, SidePart part)
         {
             part.Column = new ComboBox { Margin = new Thickness(0, 0, 0, 8) };
-            FillColumns(part.Column, table, column);
+            part.Names = table == null ? new string[0] : ExcelProcessingPage.ColumnNames(table);
+            FillColumns(part.Column, table, part.Names, column);
 
             part.Custom = new TextBox { Width = 28, MaxLength = 1, IsEnabled = false, Margin = new Thickness(6, 0, 0, 0) };
             part.Split = NewSplitBox();
@@ -129,10 +131,10 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
             return new TextBlock { Text = text, FontSize = 11, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 2) };
         }
 
-        static void FillColumns(ComboBox box, DataTable table, string keep)
+        // Shows "A - Qty" labels; names holds the headers the rule stores, in the same order.
+        static void FillColumns(ComboBox box, DataTable table, string[] names, string keep)
         {
-            var names = table == null ? new string[0] : ExcelProcessingPage.ColumnNames(table);
-            box.ItemsSource = names;
+            box.ItemsSource = ExcelColumns.Labels(table);
             var at = -1;
             for (var i = 0; keep != null && i < names.Length && at < 0; i++)
             {
@@ -197,8 +199,8 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
             }
             _result = new ExcelProcessingMatch
             {
-                ColumnA = _a.Column.SelectedItem as string,
-                ColumnB = _b.Column.SelectedItem as string,
+                ColumnA = _a.Names[_a.Column.SelectedIndex],
+                ColumnB = _b.Names[_b.Column.SelectedIndex],
                 ExpressionA = _a.Formula.Text,
                 ExpressionB = _b.Formula.Text,
                 Operator = _op.SelectedItem as string,
@@ -220,6 +222,7 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
         sealed class SidePart
         {
             public ComboBox Column;
+            public string[] Names;
             public ComboBox Split;
             public TextBox Custom;
             public TextBox Formula;

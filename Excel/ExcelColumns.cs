@@ -63,6 +63,31 @@ namespace OfficeWorkAssistant.Excel
             return labels;
         }
 
+        // The label for a column found by header (or letter); the text itself when it is not there.
+        public static string LabelFor(DataTable table, string column)
+        {
+            if (table == null || string.IsNullOrWhiteSpace(column))
+                return column ?? "";
+            var named = ExcelFile.FindColumn(table, column.Trim());
+            return named != null ? Label(table, named.Ordinal) : column;
+        }
+
+        // For editable pickers that store a header: a label from the list gives its real header,
+        // anything typed comes back trimmed (a new column name, or a header typed by hand).
+        public static string HeaderFromLabel(DataTable table, string text)
+        {
+            string t = (text ?? "").Trim();
+            if (table != null)
+            {
+                for (var i = 0; i < table.Columns.Count; i++)
+                {
+                    if (string.Equals(Label(table, i), t, StringComparison.Ordinal))
+                        return ExcelFile.Header(table.Columns[i]);
+                }
+            }
+            return t;
+        }
+
         // "A", "a" or a label like "A - Qty" gives "A"; anything else comes back trimmed.
         public static string ExtractLetter(string text)
         {

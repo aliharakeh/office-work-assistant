@@ -469,6 +469,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
             }
             if (replaced.Count > 0)
                 warnings.Add("These files will be replaced:\n" + string.Join("\n", replaced.ToArray()));
+            foreach (var node in saves)
+            {
+                var updates = PipelineWork.UpdateLines(node, _cache);
+                if (updates.Count > 0)
+                    warnings.Add(node.Title + " will update these sheets in place:\n" + string.Join("\n", updates.ToArray()));
+            }
             if (actions.Count > 0)
             {
                 var lines = new List<string>();

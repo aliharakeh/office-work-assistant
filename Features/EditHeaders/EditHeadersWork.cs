@@ -35,6 +35,7 @@ namespace OfficeWorkAssistant.Features.EditHeaders
             if (settings == null || settings.Columns == null)
                 throw new InvalidOperationException("Set up the headers first.");
             var output = input.Copy();
+            SheetOrigin.CopyRows(input, output);
             if (!string.IsNullOrWhiteSpace(settings.Formula))
             {
                 string error = ExpressionEngine.Validate(settings.Formula);
@@ -62,7 +63,10 @@ namespace OfficeWorkAssistant.Features.EditHeaders
                 {
                     case HeaderEditMode.Keep: break;
                     case HeaderEditMode.Text: SetHeader(output.Columns[index], edit.Value ?? ""); break;
-                    case HeaderEditMode.Clear: output.Columns[index].Caption = ""; break;
+                    case HeaderEditMode.Clear:
+                        output.Columns[index].Caption = "";
+                        ExcelFile.MarkGeneratedHeader(output.Columns[index], false);
+                        break;
                     case HeaderEditMode.Formula:
                         SetHeader(output.Columns[index], Evaluate(input, index, edit.Value)); break;
                     default: throw new InvalidOperationException("Choose a valid header action.");
@@ -76,6 +80,8 @@ namespace OfficeWorkAssistant.Features.EditHeaders
             // Framework Caption ignores changes that only alter letter case.
             column.Caption = "";
             column.Caption = header;
+            // Now a real header, even if it reads like the letter name it had.
+            ExcelFile.MarkGeneratedHeader(column, false);
         }
 
         static string Evaluate(DataTable input, int index, string formula)
@@ -88,11 +94,11 @@ namespace OfficeWorkAssistant.Features.EditHeaders
                 {
                     if (string.Equals(name, "Value", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(name, "Header", StringComparison.OrdinalIgnoreCase))
-                        return index < input.Columns.Count ? ExcelFile.Header(input.Columns[index]) : "";
+                        return index < input.Columns.Count ? ExcelFile.RealHeader(input.Columns[index]) : "";
                     if (string.Equals(name, "Column", StringComparison.OrdinalIgnoreCase)) return ExcelColumns.Letter(index);
                     if (string.Equals(name, "Index", StringComparison.OrdinalIgnoreCase)) return index + 1;
                     int column = ExcelColumns.IndexOf(input, name);
-                    if (column >= 0) return ExcelFile.Header(input.Columns[column]);
+                    if (column >= 0) return ExcelFile.RealHeader(input.Columns[column]);
                     object value;
                     if (ExpressionEngine.TryGetVariable(name, out value)) return value;
                     throw new InvalidOperationException("Unknown header variable $" + name + ".");

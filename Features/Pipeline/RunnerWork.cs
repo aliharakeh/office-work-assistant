@@ -296,7 +296,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     case PipelineStepKind.Save:
                     {
                         var s = node.Settings as SaveStepSettings;
-                        if (s == null)
+                        // An update writes back to the files read: nothing to ask.
+                        if (s == null || s.Mode == SaveStepMode.UpdateSheet)
                             break;
                         var save = s;
                         var output = new RunnerInput(node.Id, node.Title, RunnerInputKind.ExcelOutput,
@@ -597,6 +598,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case PipelineStepKind.Save:
                 {
                     var save = s as SaveStepSettings;
+                    if (save != null && save.Mode == SaveStepMode.UpdateSheet)
+                        return "Writes the changed values back into the sheets they were read from.";
                     return save != null && save.Mode == SaveStepMode.NewSheet
                         ? "Adds the result to a workbook as a new sheet."
                         : "Writes the result to an Excel file.";
@@ -794,6 +797,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
                                         ((string)output["Status"] == "Overwrite" ? ", replacing the file." : "."));
                         continue;
                     }
+                    if (PipelineWork.IsUpdate(node))
+                    {
+                        foreach (var line in PipelineWork.UpdateLines(node, cache))
+                            lines.Add("Updates " + line);
+                        continue;
+                    }
 
                     var text = node.Settings as SaveTextSettings;
                     var save = node.Settings as SaveStepSettings;
@@ -837,6 +846,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 }
             }
             return " - " + Count(rows, "row");
+        }
+
+        // What the in-place updates would write, for the confirmation before a run.
+        public static List<string> UpdateLines(PipelineDefinition def, IDictionary<string, DataTable> cache)
+        {
+            var lines = new List<string>();
+            foreach (var node in PipelineWork.Order(def))
+                lines.AddRange(PipelineWork.UpdateLines(node, cache));
+            return lines;
         }
 
         // Files that exist and would be replaced, for the confirmation before a run.

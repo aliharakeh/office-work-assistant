@@ -736,6 +736,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
             var replaced = RunnerWork.ReplacedFiles(_def, _cache);
             if (replaced.Count > 0)
                 warnings.Add("These files will be replaced:\n" + string.Join("\n", replaced.ToArray()));
+            var updates = RunnerWork.UpdateLines(_def, _cache);
+            if (updates.Count > 0)
+                warnings.Add("These sheets will be updated in place:\n" + string.Join("\n", updates.ToArray()));
             if (hasActions)
                 warnings.Add("These file actions will run:\n" + string.Join("\n", RunnerWork.ActionLines(_def, _cache).ToArray()));
 

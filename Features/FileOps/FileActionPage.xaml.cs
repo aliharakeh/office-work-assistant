@@ -29,14 +29,14 @@ namespace OfficeWorkAssistant.Features.FileOps
             FormulaField.WatchOptional(FolderSubBox);
             FormulaField.WatchOptional(FolderNameBox);
             InputInfo.Text = label + ": " + input.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows.";
-            foreach (DataColumn col in input.Columns)
-                PathColBox.Items.Add(ExcelFile.Header(col));
+            foreach (var columnLabel in ExcelColumns.Labels(input))
+                PathColBox.Items.Add(columnLabel);
 
             var s = settings ?? new FileActionSettings();
             CopyRadio.IsChecked = s.Action == FileActionKind.Copy;
             MoveRadio.IsChecked = s.Action == FileActionKind.Move;
             DeleteRadio.IsChecked = s.Action == FileActionKind.Delete;
-            PathColBox.Text = s.PathColumn ?? "Path";
+            PathColBox.Text = ExcelColumns.LabelFor(input, s.PathColumn ?? "Path");
             DestBox.Text = s.DestFolder ?? "";
             FileSubBox.Text = s.FileSubfolderFormula ?? "";
             FileNameBox.Text = s.FileNameFormula ?? "";
@@ -66,7 +66,7 @@ namespace OfficeWorkAssistant.Features.FileOps
             {
                 Action = DeleteRadio.IsChecked == true ? FileActionKind.Delete
                     : MoveRadio.IsChecked == true ? FileActionKind.Move : FileActionKind.Copy,
-                PathColumn = PathColBox.Text.Trim(),
+                PathColumn = ExcelColumns.HeaderFromLabel(_input, PathColBox.Text),
                 DestFolder = DestBox.Text.Trim(),
                 FileSubfolderFormula = FileSubBox.Text.Trim(),
                 FileNameFormula = FileNameBox.Text.Trim(),

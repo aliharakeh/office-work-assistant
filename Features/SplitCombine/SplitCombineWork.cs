@@ -175,6 +175,7 @@ namespace OfficeWorkAssistant.Features.SplitCombine
                     dest[c] = string.IsNullOrEmpty(part) ? (object)DBNull.Value : part;
                 }
                 output.Rows.Add(dest);
+                SheetOrigin.CopyRow(src, dest);
             }
             return output;
         }
@@ -305,6 +306,7 @@ namespace OfficeWorkAssistant.Features.SplitCombine
                 for (var c = 0; c < from.Count; c++)
                     dest[c] = from[c] >= 0 ? row[from[c]] : (sb.Length == 0 ? (object)DBNull.Value : sb.ToString());
                 output.Rows.Add(dest);
+                SheetOrigin.CopyRow(row, dest);
             }
             return output;
         }

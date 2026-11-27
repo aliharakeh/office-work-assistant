@@ -27,7 +27,7 @@ namespace OfficeWorkAssistant.Features.FileOps
             _useFind = use;
             var keyCol = keys.Columns.Count == 0 ? null : ExcelFile.FindColumn(keys, "Key") ?? keys.Columns[0];
             InputInfo.Text = label + ": " + keys.Rows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows. Keys come from column " +
-                (keyCol == null ? "(none)" : "'" + ExcelFile.Header(keyCol) + "'") + (ExcelFile.FindColumn(keys, "Value") != null ? ", values from 'Value'." : ".");
+                (keyCol == null ? "(none)" : "'" + ExcelColumns.Label(keys, keyCol.Ordinal) + "'") + (ExcelFile.FindColumn(keys, "Value") != null ? ", values from 'Value'." : ".");
             var s = settings ?? new FindFilesSettings();
             Fill(s.Scan);
             MatchBox.SelectedIndex = (int)s.Match;

@@ -257,13 +257,21 @@ namespace OfficeWorkAssistant.Features.Pipeline
             panel.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/OfficeWorkAssistant;component/Excel/EditorStyles.xaml", UriKind.Relative) });
             var load = node.Settings as LoadStepSettings;
             var save = node.Settings as SaveStepSettings;
+            if (save != null && save.Mode == SaveStepMode.UpdateSheet)
+            {
+                panel.Children.Add(Notice("Writes the changed values back into the sheets the rows were read from. There is nothing to choose here."));
+                return panel;
+            }
             var path = Field(panel, "File path", load != null ? load.Path : save == null ? "" : save.Path);
             var sheet = Field(panel, load != null ? "Sheet (blank = first sheet)" : "Output sheet name",
                 load != null ? load.Sheet : save == null ? "Result" : save.SheetName);
+            TextBox headerRow = null;
+            if (load != null)
+                headerRow = Field(panel, "Header row (0 = no header row)", load.HeaderRow.ToString(CultureInfo.InvariantCulture));
             var option = new CheckBox
             {
-                Content = load != null ? "No header row (first row is data)" : "Add a new sheet to an existing workbook",
-                IsChecked = load != null ? load.FirstRowIsData : save != null && save.Mode == SaveStepMode.NewSheet,
+                Content = load != null ? "Name blank header cells by column letter" : "Add a new sheet to an existing workbook",
+                IsChecked = load != null ? load.NameBlankHeaders : save != null && save.Mode == SaveStepMode.NewSheet,
                 Margin = new Thickness(0, 6, 0, 8)
             };
             panel.Children.Add(option);
@@ -276,9 +284,16 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 string error = null;
                 if (node.Kind == PipelineStepKind.Load)
                 {
-                    var s = new LoadStepSettings { Path = path.Text.Trim(), Sheet = sheet.Text.Trim(), FirstRowIsData = option.IsChecked == true };
-                    try { ExcelFile.Load(s.Path, s.Sheet, 1, !s.FirstRowIsData); }
-                    catch (Exception ex) { error = ex.Message; }
+                    int row;
+                    var s = new LoadStepSettings { Path = path.Text.Trim(), Sheet = sheet.Text.Trim(), NameBlankHeaders = option.IsChecked == true };
+                    if (!int.TryParse(headerRow.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out row) || row > 1048576)
+                        error = "Enter the header row as a number: 1 for the first row, 0 when the sheet has no header row.";
+                    else
+                    {
+                        s.HeaderRow = row;
+                        try { ExcelFile.Load(s.Path, s.Sheet, 1, s.HeaderRow, s.NameBlankHeaders); }
+                        catch (Exception ex) { error = ex.Message; }
+                    }
                     settings = s;
                 }
                 else

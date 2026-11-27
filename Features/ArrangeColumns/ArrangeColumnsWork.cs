@@ -75,12 +75,16 @@ namespace OfficeWorkAssistant.Features.ArrangeColumns
             output.Locale = CultureInfo.InvariantCulture;
             foreach (var h in headers)
                 ExcelFile.AddColumn(output, h);
+            // A moved or renamed column still updates its own sheet column.
+            for (var i = 0; i < sources.Count; i++)
+                SheetOrigin.CopyColumn(input.Columns[sources[i]], output.Columns[i]);
             foreach (DataRow row in input.Rows)
             {
                 var dest = output.NewRow();
                 for (var i = 0; i < sources.Count; i++)
                     dest[i] = row[sources[i]];
                 output.Rows.Add(dest);
+                SheetOrigin.CopyRow(row, dest);
             }
             return output;
         }

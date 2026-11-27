@@ -165,6 +165,7 @@ namespace OfficeWorkAssistant.Features.FilterSort
                 for (var c = 0; c < keep.Count; c++)
                     dest[c] = row[keep[c]];
                 output.Rows.Add(dest);
+                SheetOrigin.CopyRow(row, dest);
             }
             return output;
         }

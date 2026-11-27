@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Data;
 using System.Globalization;
 using System.Windows;
@@ -326,7 +327,18 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
                 sources[i] = _picks[i].Source;
             }
             for (var i = 0; i < _picks.Count; i++)
-                _picks[i].Label = ExcelProcessingWork.OutputName(originals[i], sources[i], originals, sources);
+                _picks[i].Name = ExcelProcessingWork.OutputName(originals[i], sources[i], originals, sources);
+            NumberPicks();
+        }
+
+        // Each kept column shows the letter it gets in the result ("A - Qty"); left-out ones show only their name.
+        void NumberPicks()
+        {
+            if (_picks == null)
+                return;
+            var n = 0;
+            for (var i = 0; i < _picks.Count; i++)
+                _picks[i].Label = _picks[i].Include ? ExcelColumns.Letter(n++) + " - " + _picks[i].Name : _picks[i].Name;
         }
 
         void ShowProjected()
@@ -336,6 +348,7 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
                 GridOut.ItemsSource = null;
                 return;
             }
+            NumberPicks();
             GridOut.ItemsSource = Projected(SelectedPicks(), _previewRows).DefaultView;
         }
 
@@ -634,13 +647,31 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
             Notices.Show(this, message, title, MessageBoxButton.OK, icon);
         }
 
-        public sealed class ColumnPick
+        public sealed class ColumnPick : INotifyPropertyChanged
         {
+            string _label;
+
             public string InternalName { get; set; }
             public string OriginalName { get; set; }
             public char Source { get; set; }
             public bool Include { get; set; }
-            public string Label { get; set; }
+            public string Name { get; set; }
+
+            public string Label
+            {
+                get { return _label; }
+                set
+                {
+                    if (_label == value)
+                        return;
+                    _label = value;
+                    var handler = PropertyChanged;
+                    if (handler != null)
+                        handler(this, new PropertyChangedEventArgs("Label"));
+                }
+            }
+
+            public event PropertyChangedEventHandler PropertyChanged;
         }
     }
 }

@@ -267,7 +267,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     inputs.RemoveAt(selected);
                     var result = FillColumnsWork.Fill(inputs.ConvertAll(item => item.Table), target.Table, null,
                         selectedFill.Rules, 0, true, selectedFill.OutputInput, selectedFill.MatchFormula);
-                    return Pack(new List<PipelineItem> { OutputItem(node, result.Table, target.Name) });
+                    return Finish(node, first, second, new List<PipelineItem> { OutputItem(node, result.Table, target.Name) });
                 }
                 if (JointFill(node))
                 {
@@ -279,7 +279,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                         var result = FillColumnsWork.Fill(sources, target.Table, settings.Keys, settings.Rules, 0, settings.MatchAll);
                         filled.Add(OutputItem(node, result.Table, target.Name));
                     }
-                    return Pack(filled);
+                    return Finish(node, first, second, filled);
                 }
                 if (first.Count > 1 && second.Count > 1 && first.Count != second.Count)
                     throw new InvalidOperationException("Connect batches of the same size to A and B, or use a single result on one side.");
@@ -293,7 +293,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 var table = node.Kind == PipelineStepKind.Append
                     ? AppendWork.Run(tables, first.ConvertAll(item => item.Name), (AppendSettings)node.Settings)
                     : PdfWork.Merge(tables, (MergePdfSettings)node.Settings);
-                return Pack(new List<PipelineItem> { OutputItem(node, table, node.Title) });
+                return Finish(node, first, second, new List<PipelineItem> { OutputItem(node, table, node.Title) });
             }
 
             int count = Math.Max(1, Math.Max(first.Count, second.Count));
@@ -305,7 +305,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             var actionTargets = action == null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string basePath = node.Kind == PipelineStepKind.SavePdf
                 ? PdfWork.OutputPath((SavePdfSettings)node.Settings)
-                : savedPaths == null ? null : SaveTargetPath(node);
+                : savedPaths == null || IsUpdate(node) ? null : SaveTargetPath(node);
 
             for (int i = 0; i < count; i++)
             {
@@ -357,6 +357,24 @@ namespace OfficeWorkAssistant.Features.Pipeline
             if (action != null && applyActions)
                 foreach (var item in results)
                     FileOpsWork.ApplyPlan(item.Table, action);
+            return Finish(node, first, second, results);
+        }
+
+        // Columns a step rebuilt keep the sheet columns they stand for, so Save can update them in place.
+        // Load sets them itself, and Save passes its input on or plans from it.
+        static DataTable Finish(PipelineNode node, List<PipelineItem> first, List<PipelineItem> second, List<PipelineItem> results)
+        {
+            if (node.Kind != PipelineStepKind.Load && node.Kind != PipelineStepKind.Save)
+            {
+                var inputs = first.ConvertAll(item => item.Table);
+                inputs.AddRange(second.ConvertAll(item => item.Table));
+                foreach (var item in results)
+                {
+                    // Never change a table another step owns.
+                    if (!inputs.Contains(item.Table))
+                        SheetOrigin.InheritColumns(inputs, item.Table);
+                }
+            }
             return Pack(results);
         }
 

@@ -140,6 +140,8 @@ namespace OfficeWorkAssistant.Features.FillColumns
                 var dest = table.NewRow();
                 for (var c = 0; c < b.Columns.Count; c++)
                     dest[c] = b.Rows[r][c];
+                // The filled row is still that sheet row, so Save can update it in place.
+                SheetOrigin.CopyRow(b.Rows[r], dest);
 
                 bool any = false;
                 for (int s = 0; s < sources.Count; s++)

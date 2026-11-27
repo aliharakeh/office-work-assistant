@@ -94,6 +94,7 @@ namespace OfficeWorkAssistant.Features.CleanText
                     dest[c] = text != null && clean.Contains(c) ? Clean(text, s) : row[c];
                 }
                 output.Rows.Add(dest);
+                SheetOrigin.CopyRow(row, dest);
             }
             return output;
         }

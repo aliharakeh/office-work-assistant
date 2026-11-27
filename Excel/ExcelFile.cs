@@ -59,6 +59,16 @@ namespace OfficeWorkAssistant.Excel
 
         public static ExcelLoadResult Load(string path, string sheetName, int maxRows, bool hasHeaders)
         {
+            return Load(path, sheetName, maxRows, hasHeaders ? 1 : 0, true);
+        }
+
+        // headerRow: the sheet row with the headers; 0 = no header row, every column is named by
+        // its letter. nameBlankHeaders: a blank header cell is named by its letter too.
+        // Columns always start at sheet column A, so table letters are sheet letters.
+        public static ExcelLoadResult Load(string path, string sheetName, int maxRows, int headerRow, bool nameBlankHeaders)
+        {
+            if (headerRow < 0)
+                throw new InvalidOperationException("The header row cannot be below 0.");
             try
             {
                 // Shared read: succeeds even while Excel has the file open.
@@ -77,12 +87,9 @@ namespace OfficeWorkAssistant.Excel
                         ? wb.Worksheet(1)
                         : wb.Worksheet(sheetName);
 
-                    var range = ws.RangeUsed();
-                    var total = range == null ? 0 : range.RowCount() - (hasHeaders ? 1 : 0);
-                    if (total < 0)
-                        total = 0;
-
-                    var table = ToTable(ws, maxRows, hasHeaders);
+                    int total;
+                    var source = new SheetSource(Path.GetFullPath(path), ws.Name, headerRow);
+                    var table = ToTable(ws, maxRows, source, nameBlankHeaders, out total);
 
                     return new ExcelLoadResult
                     {
@@ -211,13 +218,20 @@ namespace OfficeWorkAssistant.Excel
             return null;
         }
 
+        // A table whose names were all made up (no header row) is written without a header
+        // row; otherwise made-up names are written as blank header cells.
         static void WriteSheet(IXLWorksheet ws, DataTable table)
         {
-            for (var c = 0; c < table.Columns.Count; c++)
-                ws.Cell(1, c + 1).Value = Header(table.Columns[c]);
+            int top = HasRealHeader(table) ? 1 : 0;
+            if (top == 1)
+            {
+                for (var c = 0; c < table.Columns.Count; c++)
+                    ws.Cell(1, c + 1).Value = RealHeader(table.Columns[c]);
+            }
 
             for (var r = 0; r < table.Rows.Count; r++)
             {
+                int row = r + 1 + top;
                 for (var c = 0; c < table.Columns.Count; c++)
                 {
                     var v = table.Rows[r][c];
@@ -226,30 +240,68 @@ namespace OfficeWorkAssistant.Excel
                     if (v is DateTime)
                     {
                         DateTime dt = (DateTime)v;
-                        ws.Cell(r + 2, c + 1).Value = dt;
-                        ws.Cell(r + 2, c + 1).Style.DateFormat.Format =
+                        ws.Cell(row, c + 1).Value = dt;
+                        ws.Cell(row, c + 1).Style.DateFormat.Format =
                             dt.TimeOfDay == TimeSpan.Zero ? "dd/MM/yyyy" : "dd/MM/yyyy HH:mm:ss";
                     }
                     else if (v is bool)
-                        ws.Cell(r + 2, c + 1).Value = (bool)v;
+                        ws.Cell(row, c + 1).Value = (bool)v;
                     else if (v is double)
-                        ws.Cell(r + 2, c + 1).Value = (double)v;
+                        ws.Cell(row, c + 1).Value = (double)v;
                     else if (v is float)
-                        ws.Cell(r + 2, c + 1).Value = (double)(float)v;
+                        ws.Cell(row, c + 1).Value = (double)(float)v;
                     else if (v is int)
-                        ws.Cell(r + 2, c + 1).Value = (double)(int)v;
+                        ws.Cell(row, c + 1).Value = (double)(int)v;
                     else if (v is long)
-                        ws.Cell(r + 2, c + 1).Value = (double)(long)v;
+                        ws.Cell(row, c + 1).Value = (double)(long)v;
                     else if (v is decimal)
-                        ws.Cell(r + 2, c + 1).Value = (double)(decimal)v;
+                        ws.Cell(row, c + 1).Value = (double)(decimal)v;
                     else
-                        ws.Cell(r + 2, c + 1).Value = Convert.ToString(v, CultureInfo.InvariantCulture);
+                        ws.Cell(row, c + 1).Value = Convert.ToString(v, CultureInfo.InvariantCulture);
                 }
             }
 
             var style = GetStyle(table);
             if (style != null)
-                WriteStyle(ws, table, style);
+                WriteStyle(ws, table, style, top);
+        }
+
+        static bool HasRealHeader(DataTable table)
+        {
+            if (table.Columns.Count == 0)
+                return true;
+            foreach (DataColumn col in table.Columns)
+            {
+                if (!IsGeneratedHeader(col))
+                    return true;
+            }
+            return false;
+        }
+
+        // ---------- made-up header names ----------
+
+        const string GeneratedKey = "OfficeWorkAssistant.GeneratedHeader";
+
+        // True when the header is a stand-in (the column letter) for a blank or missing header cell.
+        public static bool IsGeneratedHeader(DataColumn col)
+        {
+            return col != null && col.ExtendedProperties.ContainsKey(GeneratedKey);
+        }
+
+        public static void MarkGeneratedHeader(DataColumn col, bool generated)
+        {
+            if (col == null)
+                return;
+            if (generated)
+                col.ExtendedProperties[GeneratedKey] = true;
+            else if (col.ExtendedProperties.ContainsKey(GeneratedKey))
+                col.ExtendedProperties.Remove(GeneratedKey);
+        }
+
+        // The header the sheet really has: blank for a made-up name.
+        public static string RealHeader(DataColumn col)
+        {
+            return IsGeneratedHeader(col) ? "" : Header(col);
         }
 
         // ---------- styles from the Highlight and Format sheet steps ----------
@@ -269,6 +321,7 @@ namespace OfficeWorkAssistant.Excel
         public static DataTable WithStyle(DataTable table, SheetStyle style)
         {
             var copy = table.Copy();
+            SheetOrigin.CopyRows(table, copy);
             copy.ExtendedProperties[StyleKey] = style;
             return copy;
         }
@@ -281,13 +334,15 @@ namespace OfficeWorkAssistant.Excel
         }
 
         // Bottom layer first, so each later one only changes what it sets.
-        static void WriteStyle(IXLWorksheet ws, DataTable table, SheetStyle style)
+        // top: 1 when row 1 holds the headers, 0 when the data starts in row 1.
+        static void WriteStyle(IXLWorksheet ws, DataTable table, SheetStyle style, int top)
         {
             ws.RightToLeft = style.RightToLeft;
             int rows = table.Rows.Count;
             int cols = table.Columns.Count;
             if (cols == 0)
                 return;
+            int first = top + 1;
 
             var sheet = style.AllCells;
             if (sheet != null && style.BorderValuesOnly && sheet.Border != CellBorder.None)
@@ -295,9 +350,9 @@ namespace OfficeWorkAssistant.Excel
                 var line = BorderLine(sheet.Border);
                 sheet = sheet.Copy();
                 sheet.Border = CellBorder.None;
-                for (var c = 0; c < cols; c++)
+                for (var c = 0; c < cols && top == 1; c++)
                 {
-                    if (Header(table.Columns[c]).Length > 0)
+                    if (RealHeader(table.Columns[c]).Length > 0)
                         ws.Cell(1, c + 1).Style.Border.OutsideBorder = line;
                 }
                 for (var r = 0; r < rows; r++)
@@ -306,40 +361,40 @@ namespace OfficeWorkAssistant.Excel
                     {
                         var value = table.Rows[r][c];
                         if (value != null && value != DBNull.Value && !string.Empty.Equals(value))
-                            ws.Cell(r + 2, c + 1).Style.Border.OutsideBorder = line;
+                            ws.Cell(r + first, c + 1).Style.Border.OutsideBorder = line;
                     }
                 }
             }
-            if (sheet != null && !sheet.IsEmpty)
-                Apply(ws.Range(1, 1, rows + 1, cols), sheet);
+            if (sheet != null && !sheet.IsEmpty && rows + top > 0)
+                Apply(ws.Range(1, 1, rows + top, cols), sheet);
 
             if (rows > 0)
             {
-                var data = ws.Range(2, 1, rows + 1, cols);
+                var data = ws.Range(first, 1, rows + top, cols);
                 Apply(data, style.DataRows);
                 Apply(data, style.DefaultColumn);
                 if (style.Band != null)
                 {
                     for (var r = 1; r < rows; r += 2)
-                        Apply(ws.Range(r + 2, 1, r + 2, cols), style.Band);
+                        Apply(ws.Range(r + first, 1, r + first, cols), style.Band);
                 }
                 foreach (var pair in style.Columns)
                 {
                     if (pair.Key < cols)
-                        Apply(ws.Range(2, pair.Key + 1, rows + 1, pair.Key + 1), pair.Value);
+                        Apply(ws.Range(first, pair.Key + 1, rows + top, pair.Key + 1), pair.Value);
                 }
                 foreach (var pair in style.Rows)
                 {
                     if (pair.Key < rows)
-                        Apply(ws.Range(pair.Key + 2, 1, pair.Key + 2, cols), pair.Value);
+                        Apply(ws.Range(pair.Key + first, 1, pair.Key + first, cols), pair.Value);
                 }
                 foreach (var cell in style.CellKeys)
                 {
                     if (cell.Key < rows && cell.Value < cols)
-                        Apply(ws.Range(cell.Key + 2, cell.Value + 1, cell.Key + 2, cell.Value + 1), style.CellOnly(cell.Key, cell.Value));
+                        Apply(ws.Range(cell.Key + first, cell.Value + 1, cell.Key + first, cell.Value + 1), style.CellOnly(cell.Key, cell.Value));
                 }
             }
-            if (style.Header != null)
+            if (style.Header != null && top == 1)
                 Apply(ws.Range(1, 1, 1, cols), style.Header);
 
             if (style.AutoFit)
@@ -354,7 +409,7 @@ namespace OfficeWorkAssistant.Excel
             if (style.FreezeRows > 0 || style.FreezeColumns > 0)
                 ws.SheetView.Freeze(style.FreezeRows, style.FreezeColumns);
             if (style.AutoFilter)
-                ws.Range(1, 1, Math.Max(rows, 1) + 1, cols).SetAutoFilter();
+                ws.Range(1, 1, Math.Max(rows + top, 1), cols).SetAutoFilter();
         }
 
         static void Apply(IXLRange range, CellStyle s)
@@ -446,50 +501,75 @@ namespace OfficeWorkAssistant.Excel
             return list.ToArray();
         }
 
+        // An id (ColumnName) or header. Real headers win over made-up letter names, and an
+        // old "Column3" still finds the 3rd column when that one has no real header.
         public static DataColumn FindColumn(DataTable table, string name)
         {
             if (table == null || string.IsNullOrEmpty(name))
                 return null;
-            if (table.Columns.Contains(name))
+            if (table.Columns.Contains(name) && !IsGeneratedHeader(table.Columns[name]))
                 return table.Columns[name];
-            for (var i = 0; i < table.Columns.Count; i++)
+            for (var pass = 0; pass < 2; pass++)
             {
-                var col = table.Columns[i];
-                if (string.Equals(col.ColumnName, name, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Header(col), name, StringComparison.OrdinalIgnoreCase))
-                    return col;
+                for (var i = 0; i < table.Columns.Count; i++)
+                {
+                    var col = table.Columns[i];
+                    if (IsGeneratedHeader(col) != (pass == 1))
+                        continue;
+                    if (string.Equals(col.ColumnName, name, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Header(col), name, StringComparison.OrdinalIgnoreCase))
+                        return col;
+                }
             }
+            int number;
+            if (name.Length > 6 && name.StartsWith("Column", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(name.Substring(6), NumberStyles.None, CultureInfo.InvariantCulture, out number) &&
+                number >= 1 && number <= table.Columns.Count && RealHeader(table.Columns[number - 1]).Length == 0)
+                return table.Columns[number - 1];
             return null;
         }
 
-        static DataTable ToTable(IXLWorksheet ws, int maxRows, bool hasHeaders)
+        static DataTable ToTable(IXLWorksheet ws, int maxRows, SheetSource source, bool nameBlankHeaders, out int total)
         {
             var table = new DataTable();
             table.Locale = CultureInfo.InvariantCulture;
+            total = 0;
             var range = ws.RangeUsed();
             if (range == null)
                 return table;
 
-            var header = range.FirstRow();
-            var colCount = range.ColumnCount();
+            int headerRow = source.HeaderRow;
+            int colCount = range.LastColumn().ColumnNumber();
             for (var c = 1; c <= colCount; c++)
             {
-                var name = hasHeaders ? header.Cell(c).GetString() : "";
-                AddColumn(table, name).Caption = name.Trim();
+                var name = headerRow > 0 ? ws.Cell(headerRow, c).GetString().Trim() : "";
+                DataColumn col;
+                if (name.Length == 0 && (headerRow == 0 || nameBlankHeaders))
+                {
+                    col = AddColumn(table, ExcelColumns.Letter(c - 1));
+                    MarkGeneratedHeader(col, true);
+                }
+                else
+                {
+                    col = AddColumn(table, name);
+                    col.Caption = name;
+                }
+                SheetOrigin.SetColumn(col, source, c);
             }
 
-            var loaded = 0;
             foreach (var row in range.RowsUsed())
             {
-                if (hasHeaders && row.RowNumber() == header.RowNumber())
+                int number = row.RowNumber();
+                if (number <= headerRow)
                     continue;
-                if (maxRows > 0 && loaded >= maxRows)
-                    break;
+                total++;
+                if (maxRows > 0 && table.Rows.Count >= maxRows)
+                    continue;
                 var dr = table.NewRow();
                 for (var c = 1; c <= colCount; c++)
-                    dr[c - 1] = CellValue(row.Cell(c));
+                    dr[c - 1] = CellValue(ws.Cell(number, c));
                 table.Rows.Add(dr);
-                loaded++;
+                SheetOrigin.Set(dr, new RowOrigin(source, number));
             }
 
             return table;
@@ -510,7 +590,7 @@ namespace OfficeWorkAssistant.Excel
             return text != null ? text.Trim() : "";
         }
 
-        static object CellValue(IXLCell cell)
+        internal static object CellValue(IXLCell cell)
         {
             if (cell == null || cell.IsEmpty())
                 return DBNull.Value;

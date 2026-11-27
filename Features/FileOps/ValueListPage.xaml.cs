@@ -55,7 +55,7 @@ namespace OfficeWorkAssistant.Features.FileOps
         {
             var names = new string[Math.Min(table.Columns.Count, 12)];
             for (var i = 0; i < names.Length; i++)
-                names[i] = ExcelFile.Header(table.Columns[i]);
+                names[i] = ExcelColumns.Label(table, i);
             return string.Join(", ", names) + (table.Columns.Count > names.Length ? ", ..." : "");
         }
 
