@@ -367,10 +367,16 @@ namespace OfficeWorkAssistant.Features.Pipeline
             if (fill != null)
             {
                 if (fill.Keys == null) fill.Keys = new List<FillColumnsKey>();
-                var group = new RunnerRuleGroup("Match rows", new BindingList<FillColumnsKey>(fill.Keys), true, "FormulaA", "FormulaB");
-                group.GetMatchAll = () => fill.MatchAll;
-                group.SetMatchAll = v => fill.MatchAll = v;
-                groups.Add(group);
+                // Older steps that still match with keys; newer ones use the match formula.
+                if (fill.OutputInput == 0 && fill.Keys.Count > 0)
+                {
+                    var group = new RunnerRuleGroup("Match rows", new BindingList<FillColumnsKey>(fill.Keys), true, "FormulaA", "FormulaB");
+                    group.GetMatchAll = () => fill.MatchAll;
+                    group.SetMatchAll = v => fill.MatchAll = v;
+                    groups.Add(group);
+                }
+                if (fill.OutputInput > 0 && !string.IsNullOrWhiteSpace(fill.MatchFormula))
+                    groups.Add(new RunnerRuleGroup("Match rows across sheets", new[] { fill }, false, "MatchFormula"));
                 foreach (var rule in fill.Rules ?? new List<FillColumnsRule>())
                     groups.Add(new RunnerRuleGroup("Fill condition for " + rule.Target, new[] { rule }, false, "When"));
             }
@@ -385,6 +391,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 groups.Add(group);
             }
             var highlight = node.Settings as HighlightSettings;
+            if (highlight != null && highlight.OutputInput > 0 && !string.IsNullOrWhiteSpace(highlight.MatchFormula))
+                groups.Add(new RunnerRuleGroup("Match rows across sheets", new[] { highlight }, false, "MatchFormula"));
             if (highlight != null)
                 foreach (var rule in highlight.Rules ?? new List<HighlightRule>())
                     groups.Add(new RunnerRuleGroup(rule.ToString(), new[] { rule }, false, "Condition"));
@@ -445,6 +453,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 group.Variables.Add(new VariableHelp { Name = "$B_Name / $B_C", Description = "Column of the B row being filled, including earlier fill results." });
                 group.Variables.Add(new VariableHelp { Name = "$Value", Description = "Current value of the target cell." });
                 group.Variables.Add(new VariableHelp { Name = "$Matched", Description = "TRUE when an A row matched this B row." });
+                AddMatchResultHelp(group);
             }
             else if (group.Rows is FolderScanSettings[] || group.Rows is FindFilesSettings[])
             {
@@ -464,12 +473,32 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     new VariableHelp { Name = "$B1, $B2, ...", Description = "Split parts of folder B's name.", Example = "Acme" }
                 };
             }
-            else if (group.Rows is HighlightRule[])
-                group.Variables.Add(new VariableHelp { Name = "$Value", Description = "Current cell, only for rules that test each cell separately. Row and column rules use row columns instead." });
+            else if (group.Rows is HighlightRule[] || group.Rows is HighlightSettings[] || group.Rows is FillColumnsSettings[])
+            {
+                bool rule = group.Rows is HighlightRule[];
+                if (!rule)
+                    group.HelpText = "Picks the rows of the other sheets for each row of the sheet the step changes. The first rows that make it true are used " +
+                        "(the last, if the step is set to). Example: $1_ID == $2_ID. Formulas made of == tests joined with && run fastest.";
+                else
+                    group.Variables.Add(new VariableHelp { Name = "$Value", Description = "Current cell, only for rules that test each cell separately. Row and column rules use row columns instead." });
+                group.Variables.Add(new VariableHelp { Name = "$1_Name, $2_Name, ...", Description = "Column by header or letter of input 1, 2, ... (the matched row; blank when none). Only when the step has several connected sheets." });
+                if (rule)
+                {
+                    group.Variables.Add(new VariableHelp { Name = "$Matched", Description = "TRUE when the match formula found rows on the other sheets." });
+                    AddMatchResultHelp(group);
+                }
+            }
             else if (group.Rows is RunnerDuplicateRules[])
                 group.HelpText += " With Use Formula enabled, rows with the same Key Formula result are duplicates; otherwise Columns lists header names without $.";
             else if (group.Rows is BindingList<FilterCondition>)
                 group.HelpText += " For Kind = Formula, use Expression. For Kind = Column, use the saved header in Column (without $), Operator and Value; Value also accepts built-in variables.";
+        }
+
+        static void AddMatchResultHelp(RunnerRuleGroup group)
+        {
+            group.Variables.Add(new VariableHelp { Name = "$MatchCount2", Description = "How many rows of input 2 matched this row. $MatchCount counts every matching combination.", Example = "2" });
+            group.Variables.Add(new VariableHelp { Name = "$Sum2_Qty, $Avg2_Qty, $Min2_Qty, $Max2_Qty", Description = "Total, average, smallest and largest of a column over every matching row of input 2.", Example = "15" });
+            group.Variables.Add(new VariableHelp { Name = "$Join2_Name", Description = "The column's values of every matching row of input 2, joined with commas.", Example = "Acme, Globex" });
         }
 
         static string DescribeScan(FolderScanSettings scan)

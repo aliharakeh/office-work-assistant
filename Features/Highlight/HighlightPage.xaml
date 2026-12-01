@@ -8,6 +8,24 @@
     </UserControl.Resources>
     <StackPanel Margin="0,4,0,0">
         <TextBlock x:Name="InputInfo" Foreground="#777" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap" />
+        <StackPanel x:Name="SheetsPanel">
+            <TextBlock Text="Sheet to style" FontWeight="SemiBold" />
+            <ComboBox x:Name="OutputSheet" Margin="0,2,0,8" SelectionChanged="OutputSheet_Changed">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <StackPanel x:Name="MatchPanel">
+                <TextBlock Text="Match formula (optional)" FontWeight="SemiBold" />
+                <TextBox x:Name="MatchFormula" Margin="0,2,0,4" TextWrapping="Wrap" />
+                <Button Content="Match builder..." HorizontalAlignment="Left" Margin="0,0,0,4" Click="MatchBuilder_Click" ToolTip="Link columns of the sheets visually instead of typing the formula." />
+                <TextBlock x:Name="MatchHint" TextWrapping="Wrap" Foreground="#555" Margin="0,0,0,5" />
+                <CheckBox x:Name="LastMatch" Content="When several rows match, use the last one (not the first)" Margin="0,0,0,6" />
+                <Expander Header="Input columns" Margin="0,0,0,8">
+                    <TextBlock x:Name="InputColumns" TextWrapping="Wrap" />
+                </Expander>
+            </StackPanel>
+        </StackPanel>
         <GroupBox Header="Rules (later rules paint over earlier ones)">
             <StackPanel Margin="6">
                 <Button Content="Add rule" Width="100" HorizontalAlignment="Left" Margin="0,0,0,4" Click="Add_Click" />

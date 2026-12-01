@@ -321,6 +321,7 @@
     <Compile Include="Expressions\ExpressionEngine.cs" />
     <Compile Include="Expressions\ExpressionHelp.cs" />
     <Compile Include="Expressions\FormulaField.cs" />
+    <Compile Include="Expressions\FormulaIndex.cs" />
     <Compile Include="Excel\ExcelFile.cs" />
     <Compile Include="Excel\ExcelGrid.cs" />
     <Compile Include="Excel\Notices.cs" />
@@ -329,6 +330,9 @@
     <Compile Include="Excel\SheetOrigin.cs" />
     <Compile Include="Excel\SheetUpdate.cs" />
     <Compile Include="Excel\SheetPatch.cs" />
+    <Compile Include="Excel\RowMatch.cs" />
+    <Compile Include="Excel\MatchLinks.cs" />
+    <Compile Include="Excel\MatchBuilderWindow.cs" />
     <Compile Include="Excel\CellStylePicker.xaml.cs">
       <DependentUpon>CellStylePicker.xaml</DependentUpon>
     </Compile>

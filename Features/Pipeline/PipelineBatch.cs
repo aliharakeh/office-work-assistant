@@ -5,9 +5,11 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using OfficeWorkAssistant.Excel;
+using OfficeWorkAssistant.Expressions;
 using OfficeWorkAssistant.Features.Append;
 using OfficeWorkAssistant.Features.FileOps;
 using OfficeWorkAssistant.Features.FillColumns;
+using OfficeWorkAssistant.Features.Highlight;
 using OfficeWorkAssistant.Features.MergeDuplicates;
 using OfficeWorkAssistant.Features.Pdf;
 using OfficeWorkAssistant.Features.SaveText;
@@ -87,6 +89,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     layout.Add(node.Id, new[] { second.Count == 0 ? PortOut : second[0] });
                     continue;
                 }
+                // Highlight with lookup sheets styles one of them: one result, keyed by the first link so it
+                // stays put when another sheet is picked.
+                if (JointHighlight(node))
+                {
+                    layout.Add(node.Id, new[] { first.Count == 0 ? PortOut : first[0] });
+                    continue;
+                }
                 var keysForOutputs = JointFill(node) || PreferSecond(node.Kind, first.Count, second.Count) ? second : first;
                 layout.Add(node.Id, keysForOutputs.Count == 0 ? new[] { PortOut } : keysForOutputs.ToArray());
             }
@@ -163,6 +172,110 @@ namespace OfficeWorkAssistant.Features.Pipeline
         {
             var settings = node.Settings as FillColumnsSettings;
             return settings != null && settings.JointLookups;
+        }
+
+        // Older Fill steps matched with keys (a lookup formula and an input formula, compared as trimmed text
+        // ignoring case). Where it gives exactly the same result, turn them into the match formula newer steps use,
+        // so one matching model (and its lookup index) serves every step:
+        //  - one sheet to fill, carrying one table (several were filled one by one);
+        //  - with keys, one lookup table and every key on it (each lookup matched on its own before, so a miss on
+        //    one still filled from the others; a match formula needs all of them).
+        // Anything else keeps its keys and runs as before.
+        internal static bool ConvertFillKeys(PipelineDefinition def, PipelineNode node)
+        {
+            var fill = node.Settings as FillColumnsSettings;
+            if (node.Kind != PipelineStepKind.FillColumns || fill == null || fill.OutputInput != 0)
+                return false;
+            var keys = fill.Keys ?? new List<FillColumnsKey>();
+            var layout = ResultLayout(def);
+            var targets = BatchLinks(def, node, PortIn);
+            var lookups = BatchLinks(def, node, PortA);
+            if (targets.Count != 1 || ResultCount(def, targets[0], layout) != 1)
+                return false;
+            int lookupTables = 0;
+            foreach (var link in lookups)
+                lookupTables += ResultCount(def, link, layout);
+            if (!fill.JointLookups && lookupTables > 1)
+                return false;
+            string formula = null;
+            if (keys.Count > 0)
+            {
+                if (lookupTables != 1)
+                    return false;
+                var parts = new List<string>();
+                foreach (var key in keys)
+                {
+                    if (key == null || key.Source != 0 || string.IsNullOrWhiteSpace(key.FormulaA) || string.IsNullOrWhiteSpace(key.FormulaB))
+                        return false;
+                    string a = "TRIM(" + LookupSide(key.FormulaA.Trim()) + ")";
+                    string b = "TRIM(" + key.FormulaB.Trim() + ")";
+                    parts.Add("(" + a + " != \"\" && \"#\" & " + a + " == \"#\" & " + b + ")");
+                }
+                formula = string.Join(fill.MatchAll ? " && " : " || ", parts.ToArray());
+                if (ExpressionEngine.Validate(formula) != null)
+                    return false;
+            }
+            fill.OutputInput = 1;
+            fill.JointLookups = true;
+            fill.MatchFormula = formula;
+            fill.Keys = new List<FillColumnsKey>();
+            fill.MatchAll = true;
+            // Keys ran the rules on rows with no match too.
+            fill.FillUnmatched = formula != null;
+            return true;
+        }
+
+        static int ResultCount(PipelineDefinition def, PipelineLink link, IDictionary<string, string[]> layout)
+        {
+            var source = Find(def, link.From);
+            int index = OutputIndex(source, link, layout[link.From]);
+            return index >= 0 ? 1 : index == -1 ? layout[link.From].Length : 0;
+        }
+
+        // A key's lookup formula read only the lookup row: $A_Code and $Code both meant its Code column.
+        // In a match formula that sheet is input 2.
+        static string LookupSide(string formula)
+        {
+            var text = new System.Text.StringBuilder();
+            for (var i = 0; i < formula.Length; i++)
+            {
+                char c = formula[i];
+                if (c == '"' || c == '\'')
+                {
+                    int end = formula.IndexOf(c, i + 1);
+                    end = end < 0 ? formula.Length - 1 : end;
+                    text.Append(formula, i, end - i + 1);
+                    i = end;
+                    continue;
+                }
+                if (c != '$')
+                {
+                    text.Append(c);
+                    continue;
+                }
+                int start = i + 1;
+                int pos = start;
+                while (pos < formula.Length && (char.IsLetterOrDigit(formula[pos]) || formula[pos] == '_'))
+                    pos++;
+                string name = formula.Substring(start, pos - start);
+                string column;
+                object builtIn;
+                if (name.Length == 0 || RowMatcher.Numbered(name, out column) > 0 || ExpressionEngine.TryGetVariable(name, out builtIn))
+                    text.Append('$').Append(name);
+                else if (name.Length > 2 && name[1] == '_' && char.ToUpperInvariant(name[0]) == 'A')
+                    text.Append("$2_").Append(name.Substring(2));
+                else
+                    text.Append("$2_").Append(name);
+                i = pos - 1;
+            }
+            return text.ToString();
+        }
+
+        // 0 (older steps) styles every connected sheet on its own; 1, 2, ... styles that sheet, reading the others.
+        internal static bool JointHighlight(PipelineNode node)
+        {
+            var settings = node.Settings as HighlightSettings;
+            return node.Kind == PipelineStepKind.Highlight && settings != null && settings.OutputInput > 0;
         }
 
         // Keep the existing table cache API. A batch gets a dedicated representative table;
@@ -266,7 +379,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     var target = inputs[selected];
                     inputs.RemoveAt(selected);
                     var result = FillColumnsWork.Fill(inputs.ConvertAll(item => item.Table), target.Table, null,
-                        selectedFill.Rules, 0, true, selectedFill.OutputInput, selectedFill.MatchFormula);
+                        selectedFill.Rules, 0, true, selectedFill.OutputInput, selectedFill.MatchFormula, selectedFill.LastMatch, false, selectedFill.FillUnmatched);
                     return Finish(node, first, second, new List<PipelineItem> { OutputItem(node, result.Table, target.Name) });
                 }
                 if (JointFill(node))
@@ -283,6 +396,17 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 }
                 if (first.Count > 1 && second.Count > 1 && first.Count != second.Count)
                     throw new InvalidOperationException("Connect batches of the same size to A and B, or use a single result on one side.");
+            }
+
+            if (JointHighlight(node))
+            {
+                var settings = (HighlightSettings)node.Settings;
+                if (settings.OutputInput > first.Count)
+                    throw new InvalidOperationException("Select a connected sheet to style.");
+                var tables = first.ConvertAll(item => item.Table);
+                var target = first[settings.OutputInput - 1];
+                var table = HighlightWork.Run(tables, settings.OutputInput, HighlightToLetters(settings, target.Table, true));
+                return Finish(node, first, second, new List<PipelineItem> { OutputItem(node, table, target.Name) });
             }
 
             if (CombinesInputs(node.Kind))

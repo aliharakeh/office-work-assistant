@@ -799,7 +799,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
             _views[node.Id].Refresh();
             MarkDirty();
             var down = PipelineWork.Downstream(_def, node.Id);
-            if (node.Kind == PipelineStepKind.ValueList || node.Kind == PipelineStepKind.FillColumns)
+            if (node.Kind == PipelineStepKind.ValueList || node.Kind == PipelineStepKind.FillColumns ||
+                node.Kind == PipelineStepKind.Highlight)
             {
                 PipelineWork.RemoveDisconnectedOutputs(_def);
                 if (RefreshPortViews())

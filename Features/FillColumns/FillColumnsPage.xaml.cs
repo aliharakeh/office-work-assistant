@@ -14,6 +14,7 @@ namespace OfficeWorkAssistant.Features.FillColumns
     public partial class FillColumnsPage : UserControl
     {
         readonly IList<DataTable> _inputs;
+        readonly IList<string> _labels;
         readonly List<FillColumnsRule> _rules = new List<FillColumnsRule>();
         FillColumnsSettings _settings;
         readonly Action<FillColumnsSettings> _use;
@@ -23,6 +24,7 @@ namespace OfficeWorkAssistant.Features.FillColumns
         {
             InitializeComponent();
             _inputs = inputs;
+            _labels = labels;
             _settings = settings ?? new FillColumnsSettings { OutputInput = 1 };
             _use = use;
             var columns = new List<string>();
@@ -37,8 +39,35 @@ namespace OfficeWorkAssistant.Features.FillColumns
             MatchFormula.Text = _settings.MatchFormula ?? "";
             FormulaField.WatchOptional(MatchFormula);
             UpdateMatchHint();
+            LastMatch.IsChecked = _settings.LastMatch;
+            FillUnmatched.IsChecked = _settings.FillUnmatched;
             if (_settings.Rules != null) _rules.AddRange(_settings.Rules);
             RebuildRules();
+            ShowSummary(_settings);
+        }
+
+        // "812 of 900 rows matched; 14 matched more than one row (first used). 790 cells filled." on the current data.
+        void ShowSummary(FillColumnsSettings s)
+        {
+            Summary.Foreground = Brushes.Gray;
+            if (s.OutputInput < 1 || s.OutputInput > _inputs.Count)
+            {
+                Summary.Text = "";
+                return;
+            }
+            try
+            {
+                var sources = new List<DataTable>(_inputs);
+                var target = sources[s.OutputInput - 1];
+                sources.RemoveAt(s.OutputInput - 1);
+                var r = FillColumnsWork.Fill(sources, target, null, s.Rules, 0, true, s.OutputInput, s.MatchFormula, s.LastMatch, true, s.FillUnmatched);
+                Summary.Text = FillColumnsWork.Describe(r, target.Rows.Count, _inputs.Count > 1, s.LastMatch, s.FillUnmatched);
+            }
+            catch (Exception ex)
+            {
+                Summary.Foreground = Brushes.Firebrick;
+                Summary.Text = ex.Message;
+            }
         }
 
         void UseInPipeline_Click(object sender, RoutedEventArgs e)
@@ -63,10 +92,13 @@ namespace OfficeWorkAssistant.Features.FillColumns
                 MatchFormula = formula.Length == 0 ? null : formula,
                 Keys = keepLegacy ? _settings.Keys : new List<FillColumnsKey>(),
                 MatchAll = keepLegacy ? _settings.MatchAll : true,
+                LastMatch = LastMatch.IsChecked == true,
+                FillUnmatched = FillUnmatched.IsChecked == true,
                 Rules = new List<FillColumnsRule>(_rules)
             };
             _settings = updated;
             UpdateMatchHint();
+            ShowSummary(updated);
             _use(updated);
         }
 
@@ -74,7 +106,8 @@ namespace OfficeWorkAssistant.Features.FillColumns
         {
             MatchHint.Text = _settings.OutputInput == 0 && _settings.Keys != null && _settings.Keys.Count > 0
                 ? "This step has saved match keys. Enter a formula to replace them, or enter TRUE to use row order."
-                : "For example, $1_ID == $2_ID. The first matching rows are used. Leave blank to use row order.";
+                : "For example, $1_ID == $2_ID. Leave blank to use row order. Rules can also use $MatchCount2 (how many rows of " +
+                  "input 2 matched) and $Sum2_Qty, $Avg2_Qty, $Min2_Qty, $Max2_Qty, $Join2_Name over all of them.";
         }
 
         void AddRule_Click(object sender, RoutedEventArgs e)
@@ -172,6 +205,22 @@ namespace OfficeWorkAssistant.Features.FillColumns
             RebuildRules();
             RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         }
+        // Opens the visual match builder on the connected sheets; OK puts its formula in the match formula box.
+        void MatchBuilder_Click(object sender, RoutedEventArgs e)
+        {
+            if (OutputSheet.SelectedIndex < 0)
+            {
+                Alert("Select a connected output sheet.", "Missing output", MessageBoxImage.Warning);
+                return;
+            }
+            var formula = MatchBuilderWindow.Edit(Window.GetWindow(this), _inputs, _labels, OutputSheet.SelectedIndex + 1, MatchFormula.Text.Trim());
+            if (formula == null || formula == MatchFormula.Text.Trim())
+                return;
+            MatchFormula.Text = formula;
+            // The pipeline applies this editor by itself after a click inside it; the window's clicks never reach it.
+            RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        }
+
         void Alert(string message, string title, MessageBoxImage icon)
         {
             ErrorText.Text = message;

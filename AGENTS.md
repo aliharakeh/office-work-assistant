@@ -45,8 +45,11 @@ Features/
   (ExcelProcessing, FillColumns, FilterSort, Templates, CleanText, SplitCombine, RemoveDuplicates,
    ArrangeColumns, Append, Highlight, FormatSheet, FileOps, MergeDuplicates, FormulaGuide)
 Excel/                   -> namespace OfficeWorkAssistant.Excel        (shared .xlsx read/write, grid headers, column
-                            letters and RowLookup, SheetStyle/CellStyle, CellStylePicker control)
-Expressions/             -> namespace OfficeWorkAssistant.Expressions  (shared formula engine)
+                            letters and RowLookup, RowMatcher (row matching across sheets, used by Fill columns and Highlight),
+                            MatchBuilderWindow + MatchLinks (the visual match builder; links <-> match formula),
+                            SheetStyle/CellStyle, CellStylePicker control)
+Expressions/             -> namespace OfficeWorkAssistant.Expressions  (shared formula engine; FormulaIndex speeds up `==` lookups for
+                            RowMatcher, Find files and Merge folders without changing results)
 ```
 
 - `MainWindow` has a Builder / Run mode switch and shows `PipelinePage` or `RunnerPage` in its `Frame`; it asks the pipeline page (`CanClose`) before closing. Step editors are `UserControl`s hosted in the pipeline page's right-hand sidebar (`PipelinePage.Steps.cs`): one tab per branch (a last step plus every step feeding it), one section per step, all editors visible at once; only the Formula guide is navigated to, and goes back with `NavigationService.GoBack()`.

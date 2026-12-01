@@ -15,8 +15,11 @@ namespace OfficeWorkAssistant.Features.Highlight
     {
         static readonly string[] Ops = { "==", "!=", ">", ">=", "<", "<=", "contains", "startsWith", "endsWith", "isEmpty", "isNotEmpty" };
 
+        readonly IList<DataTable> _inputs;
+        readonly int _output;
         readonly DataTable _input;
         readonly int _number;
+        readonly List<string> _buildNames = new List<string>();
         readonly ComboBox _target = new ComboBox();
         readonly StackPanel _columnsPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
         readonly TextBox _condition = new TextBox { Margin = new Thickness(0, 0, 6, 0) };
@@ -36,9 +39,12 @@ namespace OfficeWorkAssistant.Features.Highlight
         List<Pick> _picks = new List<Pick>();
         HighlightRule _result;
 
-        HighlightRuleWindow(Window owner, DataTable input, HighlightRule seed, int number)
+        // output: the styled input (1 = first); 0 styles each input on its own, so there are no lookups.
+        HighlightRuleWindow(Window owner, IList<DataTable> inputs, int output, HighlightRule seed, int number)
         {
-            _input = input;
+            _inputs = inputs;
+            _output = output;
+            _input = output > 0 ? inputs[output - 1] : inputs[0];
             _number = number;
             var s = seed ?? NewRule();
 
@@ -84,7 +90,8 @@ namespace OfficeWorkAssistant.Features.Highlight
             var help = new Button { Content = "Help...", Width = 60 };
             help.Click += (sender, e) => ExpressionHelp.Show(this,
                 "A condition is a formula that is true or false. $Qty or $A is a column of the row (A = 1st); $Value is the cell itself when each cell is tested on its own. " +
-                "Compare with == != > >= < <=, join with && (and) || (or), and use the functions below.");
+                "Compare with == != > >= < <=, join with && (and) || (or), and use the functions below." +
+                (Joint ? " $2_Status or $2_A reads the matched row of input 2 (blank when none), and $Matched is TRUE when the match formula found the rows. $MatchCount2 counts input 2's matching rows; $Sum2_Qty, $Avg2_Qty, $Min2_Qty, $Max2_Qty and $Join2_Name work over all of them." : ""));
             var conditionRow = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
 
             var conditionLabel = new TextBlock { Text = "Condition", VerticalAlignment = VerticalAlignment.Center };
@@ -113,6 +120,8 @@ namespace OfficeWorkAssistant.Features.Highlight
             root.Children.Add(conditionRow);
             root.Children.Add(_hint);
             root.Children.Add(new Expander { Header = "Build a condition", Margin = new Thickness(0, 0, 0, 6), Content = build });
+            if (Joint)
+                root.Children.Add(new Expander { Header = "Common checks against other sheets", Margin = new Thickness(0, 0, 0, 6), Content = PresetPanel() });
             root.Children.Add(new TextBlock { Text = "Look", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4) });
             root.Children.Add(_style);
             root.Children.Add(_stop);
@@ -124,6 +133,65 @@ namespace OfficeWorkAssistant.Features.Highlight
 
             LoadRule(s, columnItems);
             UpdateTarget();
+        }
+
+        // One-click conditions for the usual comparisons with a lookup sheet.
+        FrameworkElement PresetPanel()
+        {
+            var presets = new ComboBox { Margin = new Thickness(0, 0, 0, 4) };
+            var formulas = new List<Func<string>>();
+            for (var n = 1; n <= _inputs.Count; n++)
+            {
+                if (n == _output)
+                    continue;
+                var input = n;
+                var table = _inputs[n - 1];
+                presets.Items.Add("Missing from input " + input);
+                formulas.Add(() => "$MatchCount" + input + " == 0");
+                presets.Items.Add("Found more than once on input " + input);
+                formulas.Add(() => "$MatchCount" + input + " > 1");
+                presets.Items.Add("Differs from input " + input + " in the column picked under Build a condition");
+                formulas.Add(() =>
+                {
+                    int picked = _buildColumn.SelectedIndex;
+                    string unused;
+                    if (picked < 0 || picked >= _buildNames.Count || _buildNames[picked] == "$Value" ||
+                        RowMatcher.Numbered(_buildNames[picked].Substring(1), out unused) > 0)
+                        return null;
+                    // The same header on the other sheet, or the same letter when it has none.
+                    string own = _buildNames[picked].Substring(1);
+                    int at = ExcelColumns.IndexOf(_input, own);
+                    string header = at >= 0 ? ExcelFile.Header(_input.Columns[at]) : own;
+                    var other = ExcelFile.FindColumn(table, header);
+                    string theirs = other != null ? ExcelColumns.FormulaName(table, other.Ordinal) : own;
+                    return "$MatchCount" + input + " > 0 && $" + own + " != $" + input + "_" + theirs;
+                });
+            }
+            presets.SelectedIndex = 0;
+            var use = new Button { Content = "Use", Width = 50, HorizontalAlignment = HorizontalAlignment.Left };
+            use.Click += (sender, e) =>
+            {
+                if (presets.SelectedIndex < 0)
+                    return;
+                var text = formulas[presets.SelectedIndex]();
+                if (text == null)
+                {
+                    _error.Text = "Pick a column of the styled sheet under Build a condition first.";
+                    _error.Visibility = Visibility.Visible;
+                    return;
+                }
+                _error.Visibility = Visibility.Collapsed;
+                _condition.Text = text;
+            };
+            var panel = new StackPanel();
+            panel.Children.Add(presets);
+            panel.Children.Add(use);
+            return panel;
+        }
+
+        bool Joint
+        {
+            get { return _output > 0 && _inputs.Count > 1; }
         }
 
         static DataTemplate PickTemplate()
@@ -161,9 +229,9 @@ namespace OfficeWorkAssistant.Features.Highlight
         }
 
         // Returns the rule the user saved, or null when the window was cancelled.
-        public static HighlightRule Edit(Window owner, DataTable input, HighlightRule seed, int number)
+        public static HighlightRule Edit(Window owner, IList<DataTable> inputs, int output, HighlightRule seed, int number)
         {
-            var win = new HighlightRuleWindow(owner, input, seed, number);
+            var win = new HighlightRuleWindow(owner, inputs, output, seed, number);
             return win.ShowDialog() == true ? win._result : null;
         }
 
@@ -175,10 +243,31 @@ namespace OfficeWorkAssistant.Features.Highlight
                 ? "Checked for each picked cell. $Value is that cell: $Value < 0, $Value > $Today, ISBLANK($Value). Other columns of the row work too."
                 : "Checked for each row: $Status == \"Late\", $Qty > 10 && $Price < 5, $Due < $Today, CONTAINS($Name, \"Ltd\").";
 
+            if (Joint)
+                _hint.Text += " Other sheets: $2_Status, $3_A, ... and $Matched, $MatchCount2, $Sum2_Qty.";
             var items = new List<string>();
+            _buildNames.Clear();
             if (cells)
+            {
                 items.Add("This cell ($Value)");
-            items.AddRange(ExcelColumns.Labels(_input));
+                _buildNames.Add("$Value");
+            }
+            for (var i = 0; i < _input.Columns.Count; i++)
+            {
+                items.Add(ExcelColumns.Label(_input, i));
+                _buildNames.Add("$" + ExcelColumns.FormulaName(_input, i));
+            }
+            for (var n = 1; Joint && n <= _inputs.Count; n++)
+            {
+                if (n == _output)
+                    continue;
+                var table = _inputs[n - 1];
+                for (var i = 0; i < table.Columns.Count; i++)
+                {
+                    items.Add("Input " + n + ": " + ExcelColumns.Label(table, i));
+                    _buildNames.Add("$" + n + "_" + ExcelColumns.FormulaName(table, i));
+                }
+            }
             int keep = _buildColumn.SelectedIndex;
             _buildColumn.ItemsSource = items;
             _buildColumn.SelectedIndex = items.Count == 0 ? -1 : Math.Max(0, Math.Min(keep, items.Count - 1));
@@ -189,12 +278,7 @@ namespace OfficeWorkAssistant.Features.Highlight
             int picked = _buildColumn.SelectedIndex;
             if (picked < 0)
                 return;
-            bool cells = _target.SelectedIndex == (int)HighlightTarget.Cells;
-            string name;
-            if (cells && picked == 0)
-                name = "$Value";
-            else
-                name = "$" + ExcelColumns.FormulaName(_input, cells ? picked - 1 : picked);
+            string name = _buildNames[picked];
 
             string op = Ops[Math.Max(0, _buildOp.SelectedIndex)];
             string value = _buildValue.Text.Trim();

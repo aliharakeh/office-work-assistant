@@ -116,29 +116,13 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
             var joined = NewJoinTable(a, b, out originals, out sources);
             var hitA = new HashSet<DataRow>();
             var hitB = new HashSet<DataRow>();
+            var list = rules ?? new List<ExcelProcessingMatch>();
+            var index = OrIndex(b, list);
             foreach (DataRow rowA in a.Rows)
             {
-                foreach (DataRow rowB in b.Rows)
+                foreach (var rowB in OrCandidates(a, rowA, b, list, index))
                 {
-                    var matches = false;
-                    foreach (var rule in rules ?? new List<ExcelProcessingMatch>())
-                    {
-                        if (IsJoin(rule))
-                        {
-                            var va = SideValue(a, rowA, rule, true);
-                            var vb = SideValue(b, rowB, rule, false);
-                            // Keep the existing case-insensitive, nonblank equality semantics.
-                            matches = Op(rule) == "=="
-                                ? NormKey(va).Length > 0 && NormKey(va) == NormKey(vb)
-                                : ExpressionEngine.Compare(Op(rule), va, vb);
-                        }
-                        else if (HasA(rule))
-                            matches = PassSide(a, rowA, rule, true);
-                        else if (HasB(rule))
-                            matches = PassSide(b, rowB, rule, false);
-                        if (matches) break;
-                    }
-                    if (!matches) continue;
+                    if (!PairMatchesAny(a, rowA, b, rowB, list)) continue;
                     hitA.Add(rowA);
                     hitB.Add(rowB);
                     if (operation == "Common")
@@ -153,6 +137,99 @@ namespace OfficeWorkAssistant.Features.ExcelProcessing
             foreach (DataRow row in source.Rows)
                 if (!hits.Contains(row)) result.ImportRow(row);
             return FromOne(result, operation == "AOnly" ? 'A' : 'B');
+        }
+
+        // True when any one rule matches the pair (OR).
+        static bool PairMatchesAny(DataTable a, DataRow rowA, DataTable b, DataRow rowB, IList<ExcelProcessingMatch> rules)
+        {
+            foreach (var rule in rules)
+            {
+                bool matches = false;
+                if (IsJoin(rule))
+                {
+                    var va = SideValue(a, rowA, rule, true);
+                    var vb = SideValue(b, rowB, rule, false);
+                    // Keep the existing case-insensitive, nonblank equality semantics.
+                    matches = Op(rule) == "=="
+                        ? NormKey(va).Length > 0 && NormKey(va) == NormKey(vb)
+                        : ExpressionEngine.Compare(Op(rule), va, vb);
+                }
+                else if (HasA(rule))
+                    matches = PassSide(a, rowA, rule, true);
+                else if (HasB(rule))
+                    matches = PassSide(b, rowB, rule, false);
+                if (matches)
+                    return true;
+            }
+            return false;
+        }
+
+        // When every OR rule is an == join, a B row can only match an A row that shares one rule's key, so each
+        // rule gets a lookup of B rows by key. Null (check every pair) when any rule is a one-sided test or another
+        // comparison, or a B value cannot be worked out (the full check then reports it as before).
+        static Dictionary<string, List<int>>[] OrIndex(DataTable b, IList<ExcelProcessingMatch> rules)
+        {
+            if (rules.Count == 0)
+                return null;
+            foreach (var rule in rules)
+                if (!IsJoin(rule) || Op(rule) != "==")
+                    return null;
+            var index = new Dictionary<string, List<int>>[rules.Count];
+            try
+            {
+                for (var i = 0; i < rules.Count; i++)
+                {
+                    index[i] = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                    for (var r = 0; r < b.Rows.Count; r++)
+                    {
+                        var key = NormKey(SideValue(b, b.Rows[r], rules[i], false));
+                        if (key.Length == 0)
+                            continue;
+                        List<int> rows;
+                        if (!index[i].TryGetValue(key, out rows))
+                            index[i].Add(key, rows = new List<int>());
+                        rows.Add(r);
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
+            return index;
+        }
+
+        // The B rows worth checking for this A row, in B order (every row without an index).
+        static IEnumerable<DataRow> OrCandidates(DataTable a, DataRow rowA, DataTable b, IList<ExcelProcessingMatch> rules,
+            Dictionary<string, List<int>>[] index)
+        {
+            SortedSet<int> found = null;
+            if (index != null)
+            {
+                try
+                {
+                    found = new SortedSet<int>();
+                    for (var i = 0; i < rules.Count; i++)
+                    {
+                        var key = NormKey(SideValue(a, rowA, rules[i], true));
+                        List<int> rows;
+                        if (key.Length > 0 && index[i].TryGetValue(key, out rows))
+                            found.UnionWith(rows);
+                    }
+                }
+                catch
+                {
+                    found = null;
+                }
+            }
+            if (found == null)
+            {
+                foreach (DataRow row in b.Rows)
+                    yield return row;
+                yield break;
+            }
+            foreach (var r in found)
+                yield return b.Rows[r];
         }
 
         // Keeps the result columns at these positions, named the way the page labels them

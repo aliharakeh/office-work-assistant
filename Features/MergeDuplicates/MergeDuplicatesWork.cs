@@ -140,9 +140,12 @@ namespace OfficeWorkAssistant.Features.MergeDuplicates
             for (var i = 0; i < n; i++)
                 parent[i] = i;
 
+            // A condition such as $A1 == $B1 looks folder B up by its value instead of testing every pair.
+            Func<Func<string, object>, object> probe;
+            var index = PairIndex(condition, entries, out probe);
             for (var i = 0; i < n; i++)
             {
-                for (var j = i + 1; j < n; j++)
+                foreach (var j in PairCandidates(index, probe, entries, i))
                 {
                     bool hit;
                     try
@@ -522,6 +525,77 @@ namespace OfficeWorkAssistant.Features.MergeDuplicates
 
                 return LookupPart(key, a, b);
             };
+        }
+
+        // Folders grouped by the B side of an `A side == B side` test in the condition; null when it has none
+        // or a folder's B side cannot be worked out (every pair is then tried, and reports the error as before).
+        static ValueIndex PairIndex(string condition, List<MergeDuplicatesEntry> entries, out Func<Func<string, object>, object> probe)
+        {
+            probe = null;
+            string aSide;
+            string bSide;
+            if (!FormulaIndex.FindEquality(condition, ClassifyName, out aSide, out bSide))
+                return null;
+            var index = new ValueIndex();
+            var side = ExpressionEngine.Compile(bSide);
+            try
+            {
+                for (var j = 0; j < entries.Count; j++)
+                    index.Add(j, side(Lookup(null, entries[j])));
+            }
+            catch
+            {
+                return null;
+            }
+            probe = ExpressionEngine.Compile(aSide);
+            return index;
+        }
+
+        // Folders after i worth testing against it, in order; every one of them without an index.
+        static IEnumerable<int> PairCandidates(ValueIndex index, Func<Func<string, object>, object> probe,
+            List<MergeDuplicatesEntry> entries, int i)
+        {
+            SortedSet<int> found = null;
+            if (index != null)
+            {
+                try
+                {
+                    found = index.Candidates(probe(Lookup(entries[i], null)));
+                }
+                catch
+                {
+                    found = null;
+                }
+            }
+            if (found == null)
+            {
+                for (var j = i + 1; j < entries.Count; j++)
+                    yield return j;
+                yield break;
+            }
+            foreach (var j in found.GetViewBetween(i + 1, int.MaxValue))
+                yield return j;
+        }
+
+        // Folder A ($A, $NameA, $A1, $1, ...) is the probe, folder B ($B, $NameB, $B1, ...) is looked up.
+        static int ClassifyName(string name)
+        {
+            object builtin;
+            if (ExpressionEngine.TryGetVariable(name, out builtin))
+                return FormulaIndex.Neutral;
+            var key = (name ?? "").Trim();
+            if (key.Equals("A", StringComparison.OrdinalIgnoreCase) || key.Equals("NameA", StringComparison.OrdinalIgnoreCase))
+                return FormulaIndex.Probe;
+            if (key.Equals("B", StringComparison.OrdinalIgnoreCase) || key.Equals("NameB", StringComparison.OrdinalIgnoreCase))
+                return FormulaIndex.Item;
+            if (key.Length == 0)
+                return FormulaIndex.Other;
+            char side = char.ToUpperInvariant(key[0]);
+            string digits = side == 'A' || side == 'B' ? key.Substring(1) : key;
+            int n;
+            if (!int.TryParse(digits, out n) || n < 1)
+                return FormulaIndex.Other;
+            return side == 'B' ? FormulaIndex.Item : FormulaIndex.Probe;
         }
 
         static object LookupPart(string key, MergeDuplicatesEntry a, MergeDuplicatesEntry b)

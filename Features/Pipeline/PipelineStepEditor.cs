@@ -72,7 +72,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 if (inputs[i] == null)
                     continue;
                 var items = PipelineWork.ResultItems(inputs[i]);
-                bool isFill = node.Kind == PipelineStepKind.FillColumns;
+                bool isFill = node.Kind == PipelineStepKind.FillColumns || node.Kind == PipelineStepKind.Highlight;
                 var targetRole = isFill ? PipelineWork.PortIn : PipelineWork.PortB;
                 bool target = ports[i].StartsWith(targetRole, StringComparison.Ordinal);
                 if (target) secondCount += items.Count;
@@ -96,6 +96,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 return new FillColumnsPage(fillTargets.ConvertAll(item => item.Table), fillTargetLabels,
                     PipelineWork.Clone(node.Settings as FillColumnsSettings), r => use(r));
             }
+            if (node.Kind == PipelineStepKind.Highlight && fillTargets.Count > 0)
+                return HighlightEditor(fillTargets.ConvertAll(item => item.Table), fillTargetLabels, node.Settings as HighlightSettings, use);
             var editor = CreateEditor(node, sample, sampleLabels, use);
             int count = Math.Max(firstCount, secondCount);
             if (count <= 1)
@@ -108,6 +110,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
             panel.Children.Add(note);
             panel.Children.Add(editor);
             return panel;
+        }
+
+        // Every connected sheet, in input order. Rule columns are stored by header on the sheet being styled.
+        static FrameworkElement HighlightEditor(List<DataTable> tables, List<string> labels, HighlightSettings settings, Action<object> use)
+        {
+            Func<HighlightSettings, DataTable> styled = s =>
+                s != null && s.OutputInput > 0 && s.OutputInput <= tables.Count ? tables[s.OutputInput - 1] : tables[0];
+            return new HighlightPage(tables, labels, settings == null ? null : PipelineWork.HighlightToLetters(settings, styled(settings), false),
+                r => use(PipelineWork.HighlightToNames(r, styled(r))));
         }
 
         static FrameworkElement CombineEditor(PipelineDefinition def, PipelineNode node,
@@ -233,12 +244,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                         r => use(PipelineWork.HeadersToNames(r, input)));
                 }
                 case PipelineStepKind.Highlight:
-                {
-                    var input = inputs[0];
-                    var s = node.Settings as HighlightSettings;
-                    return new HighlightPage(input, labels[0], s == null ? null : PipelineWork.HighlightToLetters(s, input, false),
-                        r => use(PipelineWork.HighlightToNames(r, input)));
-                }
+                    return HighlightEditor(new List<DataTable> { inputs[0] }, new List<string> { labels[0] }, node.Settings as HighlightSettings, use);
                 case PipelineStepKind.FormatSheet:
                 {
                     var input = inputs[0];

@@ -540,9 +540,19 @@ internal static class RunnerSmokeTests
         var group = RunnerWork.RuleGroups(node)[0];
         Check(HasVariable(group, "$Value") && HasVariable(group, "$1") && HasVariable(group, "$2") && group.HelpText.Contains("Expression A"), "Compare help must explain each side, selected values and split parts.");
         node.Kind = PipelineStepKind.FillColumns;
-        node.Settings = new FillColumnsSettings { Rules = new List<FillColumnsRule> { new FillColumnsRule() } };
+        // Older steps that still match with keys show them; newer ones show the match formula instead.
+        node.Settings = new FillColumnsSettings
+        {
+            Keys = new List<FillColumnsKey> { new FillColumnsKey { FormulaA = "$Code", FormulaB = "$Code" } },
+            Rules = new List<FillColumnsRule> { new FillColumnsRule() }
+        };
         var groups = RunnerWork.RuleGroups(node);
-        Check(!HasVariable(groups[0], "$Matched") && HasVariable(groups[1], "$Matched") && HasVariable(groups[1], "$Value"), "Fill key help must be separate from fill condition variables.");
+        Check(!HasVariable(groups[0], "$Matched") && HasVariable(groups[1], "$Matched") && HasVariable(groups[1], "$Value") &&
+            HasVariable(groups[1], "$MatchCount2"), "Fill key help must be separate from fill condition variables.");
+        node.Settings = new FillColumnsSettings { OutputInput = 1, MatchFormula = "$1_ID == $2_ID", Rules = new List<FillColumnsRule> { new FillColumnsRule() } };
+        groups = RunnerWork.RuleGroups(node);
+        Check(groups.Count == 2 && groups[0].Fields[0] == "MatchFormula" && !HasVariable(groups[0], "$MatchCount2"),
+            "A Fill step with a match formula must offer the formula, not empty match keys.");
         Check(groups[1].HelpText.Contains("$Value == \"\"") && !groups[1].HelpText.Contains("\\"), "Formula examples should show literal quotes without escape characters.");
         node.Kind = PipelineStepKind.FindFiles; node.Settings = new FindFilesSettings();
         groups = RunnerWork.RuleGroups(node);

@@ -402,10 +402,27 @@ namespace OfficeWorkAssistant.Features.FileOps
                 var formula = s.Match == FileMatchMode.Formula;
                 var fileFormula = formula ? CompileOptional(s.FileFormula) : null;
                 var folderFormula = formula ? CompileOptional(s.FolderFormula) : null;
+                // Formulas such as $Key == $Stem look items up by value instead of testing every item per key.
+                FileIndex fileIndex = formula ? FileIndex.Build(s.FileFormula, items, false, s.Scan.Folder, sep) : null;
+                FileIndex folderIndex = formula ? FileIndex.Build(s.FolderFormula, items, true, s.Scan.Folder, sep) : null;
                 for (var k = 0; k < keyList.Count; k++)
                 {
                     var key = keyList[k];
-                    foreach (var item in items)
+                    IEnumerable<FileItem> tried = items;
+                    if (fileIndex != null || folderIndex != null)
+                    {
+                        var lookup = KeyLookup(key.Key, key.Value);
+                        var picked = new SortedSet<int>();
+                        if (fileFormula != null)
+                            FileIndex.AddCandidates(fileIndex, items, false, lookup, picked);
+                        if (folderFormula != null)
+                            FileIndex.AddCandidates(folderIndex, items, true, lookup, picked);
+                        var list = new List<FileItem>(picked.Count);
+                        foreach (var i in picked)
+                            list.Add(items[i]);
+                        tried = list;
+                    }
+                    foreach (var item in tried)
                     {
                         bool hit;
                         if (formula)
@@ -549,6 +566,80 @@ namespace OfficeWorkAssistant.Features.FileOps
                 var filter = i.IsFolder ? folderFilter : fileFilter;
                 return filter == null || Matches(filter, FileLookup(i, root, sep, null));
             });
+        }
+
+        // Find files' Formula mode: an `item side == key side` test in the file (or folder) formula, with the
+        // items of that kind grouped by the item side's value. Every candidate is still checked with the full formula.
+        sealed class FileIndex
+        {
+            Func<Func<string, object>, object> _probe;
+            readonly ValueIndex _items = new ValueIndex();
+
+            // Null when the formula has no such test (every item of this kind is then tried, as before).
+            public static FileIndex Build(string formula, List<FileItem> items, bool folders, string root, char sep)
+            {
+                if (string.IsNullOrWhiteSpace(formula))
+                    return null;
+                string probe;
+                string itemSide;
+                if (!FormulaIndex.FindEquality(formula, Classify, out probe, out itemSide))
+                    return null;
+                var index = new FileIndex { _probe = ExpressionEngine.Compile(probe) };
+                var side = ExpressionEngine.Compile(itemSide);
+                for (var i = 0; i < items.Count; i++)
+                {
+                    if (items[i].IsFolder != folders)
+                        continue;
+                    try
+                    {
+                        index._items.Add(i, side(FileLookup(items[i], root, sep, null)));
+                    }
+                    catch
+                    {
+                        index._items.AddAlways(i);
+                    }
+                }
+                return index;
+            }
+
+            // $Key and $Value belong to the key; built-ins are the same for all; everything else is the item.
+            static int Classify(string name)
+            {
+                var n = name.Trim();
+                if (!IsFileVariable(n, true) && (n.Equals("Key", StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("Value", StringComparison.OrdinalIgnoreCase)))
+                    return FormulaIndex.Probe;
+                object v;
+                return ExpressionEngine.TryGetVariable(n, out v) ? FormulaIndex.Neutral : FormulaIndex.Item;
+            }
+
+            // Adds the positions of this kind's items worth trying for the key: all of them without an index.
+            public static void AddCandidates(FileIndex index, List<FileItem> items, bool folders, Func<string, object> key,
+                SortedSet<int> into)
+            {
+                if (index != null)
+                {
+                    try
+                    {
+                        into.UnionWith(index._items.Candidates(index._probe(name =>
+                        {
+                            var x = key(name);
+                            if (x != null)
+                                return x;
+                            object v;
+                            return ExpressionEngine.TryGetVariable(name, out v) ? v : null;
+                        })));
+                        return;
+                    }
+                    catch
+                    {
+                        // Fall back to trying every item of this kind.
+                    }
+                }
+                for (var i = 0; i < items.Count; i++)
+                    if (items[i].IsFolder == folders)
+                        into.Add(i);
+            }
         }
 
         static Func<Func<string, object>, object> CompileOptional(string formula)

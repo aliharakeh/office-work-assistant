@@ -15,7 +15,10 @@
         </ComboBox>
         <TextBlock Text="Match formula (optional)" FontWeight="SemiBold" />
         <TextBox x:Name="MatchFormula" Margin="0,2,0,4" TextWrapping="Wrap" />
+        <Button Content="Match builder..." HorizontalAlignment="Left" Margin="0,0,0,4" Click="MatchBuilder_Click" ToolTip="Link columns of the sheets visually instead of typing the formula." />
         <TextBlock x:Name="MatchHint" TextWrapping="Wrap" Margin="0,0,0,5" />
+        <CheckBox x:Name="LastMatch" Content="When several rows match, use the last one (not the first)" Margin="0,0,0,4" />
+        <CheckBox x:Name="FillUnmatched" Content="Also run the fill rules on rows with no match (other sheets read blank, $Matched is false)" Margin="0,0,0,6" />
         <Expander Header="Input columns" Margin="0,0,0,12">
             <TextBlock x:Name="InputColumns" TextWrapping="Wrap" />
         </Expander>
@@ -25,5 +28,6 @@
         <Button Content="Add fill rule" Click="AddRule_Click" HorizontalAlignment="Left" Margin="0,2,0,8" />
         <TextBlock x:Name="ErrorText" Visibility="Collapsed" Foreground="Firebrick" TextWrapping="Wrap" Margin="0,4" />
         <Button x:Name="UseBtn" Content="Apply to step" Click="UseInPipeline_Click" HorizontalAlignment="Left" />
+        <TextBlock x:Name="Summary" Foreground="#777" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
     </StackPanel>
 </UserControl>

@@ -65,7 +65,22 @@ Connect the sheet you want to fill and choose **Add fill rule**. Select an exist
 
 Choose the input to fill under **Output sheet**. Use the input numbers shown in the editor to reference any connected sheet. An optional **Match formula**, such as `$1_ID == $2_ID && $2_Region == $3_Region`, takes the first combination of rows that satisfies the formula for each output row. If no combination qualifies, the output row keeps its values. Inputs left out of the formula use the same data row number as the output sheet. With a blank formula, all inputs use row order.
 
-Fill rules can use those values, for example `$1_Qty * $2_Price * $3_Rate`. Unqualified columns such as `$Qty` read the selected output row first. Saved steps with match keys keep using them until you enter a match formula or select a different output sheet.
+Fill rules can use those values, for example `$1_Qty * $2_Price * $3_Rate`. Unqualified columns such as `$Qty` read the selected output row first.
+
+**Match builder...** (next to the match formula) opens a window that shows every connected sheet as a box of columns, with a sample value each: the sheet being filled on the left, the lookup sheets on the right. Drag from a column to a column of another sheet to link them (or click one, then the other). Each link is one test: pick `=`, `≠`, `<`, `>`, `≤`, `≥`, *contains* or *starts with*, and tick *ignore extra spaces* to compare trimmed values. Links in the same group must all match; **Add OR group** starts an alternative group, drawn in its own colour, and a row matches when every link of any one group matches. The window shows the formula it builds, how many rows match, and a few example pairs; **OK** puts the formula in the match formula box. Opening it again reads the formula back as links. A formula typed by hand that is not just links (for example `UPPER($1_ID) == $2_Code`) is kept as it is unless you add a link. One group of `=` links uses the fast lookup; OR groups check every row. Highlight has the same builder.
+
+**When several rows match**, the first one is used; tick **use the last one** to take the last instead. Rules can also look at every matching row:
+- `$MatchCount2`: how many rows of input 2 matched (`$MatchCount` counts every matching combination)
+- `$Sum2_Qty`, `$Avg2_Qty`, `$Min2_Qty`, `$Max2_Qty`: total, average, smallest and largest of a column over those rows (text is skipped)
+- `$Join2_Name`: their values joined with commas
+
+For example, set `Total` to `$Sum2_Qty`, or fill only when `$MatchCount2 == 1`. **Also run the fill rules on rows with no match** fills those rows too, with the other sheets reading blank and `$Matched` false. **Use another sheet** in the rule window fills in these conditions and values from a list.
+
+Below the rules, the editor shows how matching went on the current data, for example *812 of 900 rows matched; 14 matched more than one row (first used). 790 cells filled.*
+
+Match formulas made of `==` tests joined with `&&` (such as `$1_ID == $2_Code` or `TRIM($1_ID) == TRIM($2_Code) && $1_Region == $2_Region`) use a lookup index, so large sheets match in a fraction of a second. The index only narrows down candidate rows; each one is still checked with the full formula, so the result is the same as checking every row. Formulas with `||` still work, but check every row.
+
+Older saved steps that match with match keys are turned into the equivalent match formula when the pipeline opens, when it gives exactly the same result: one sheet to fill and one lookup table. Others (keys on several lookup tables, or several sheets filled one by one) keep their keys and run as before.
 
 ## Tidy and reshape steps
 
@@ -111,6 +126,12 @@ These steps decide how the Save file step writes the sheet. The data itself does
   - `$Due < $Today`: Due column yellow
 
   The look can set a fill colour, text colour, bold, italic, underline, strikethrough, border, alignment, wrap and number format. Colours are a name from the list or `#RRGGBB`. Later rules paint over earlier ones, unless a rule is set to stop. Build a condition fills in the formula from a column, an operator and a value.
+
+  Like Fill columns, Highlight can take several sheets: each link adds a numbered input. **Sheet to style** picks the one that gets the colours; the others are lookups. An optional **match formula** such as `$1_ID == $2_ID` picks, for each styled row, the first rows of the other sheets that make it true; left blank, rows pair by position. Conditions read the styled row as `$Status` and any input's matched row as `$2_Status` or `$2_C` (blank when nothing matched), and `$Matched` is TRUE when the rows were found. For example, `!$Matched` styles rows missing from the other sheet, and `$Qty != $2_Qty` styles quantities that differ. **Each input on its own** styles every connected sheet separately with the same rules, as older pipelines did.
+
+  Highlight uses the same matching as Fill columns: **use the last one** when several rows match, the lookup index for `==` formulas, and `$MatchCount2`, `$Sum2_Qty`, `$Avg2_Qty`, `$Min2_Qty`, `$Max2_Qty` and `$Join2_Name` over every matching row (for example `$MatchCount2 > 1` styles rows found more than once). **Common checks against other sheets** in the rule window adds *missing from input 2*, *found more than once on input 2* and *differs from input 2* in one click. Unlike Fill columns, Highlight checks its rules on every row, matched or not.
+
+  Under the rules, the editor shows what the rules style, how matching went, and any rule that could not be checked on some rows, for example *Rule 2 could not be checked on 37 rows: DATE needs (year, month, day) numbers.* Those rows are left unstyled.
 - **Format sheet** has five sections. Each offers fill and text colours, bold, text wrap, borders, horizontal and vertical alignment, and Excel number formats.
   - **Sheet** applies to the header and the data range. Sheet borders can cover the entire range or only cells with values. This section also controls frozen panes and automatic column widths.
   - **Header row** controls filter buttons and header styling. The default header is bold on light blue with thin borders.
@@ -133,7 +154,7 @@ These steps link Excel data to files and folders on disk. Each step's result is 
 
   You can also choose Stored values and type the keys in, or click Capture from input to freeze what the input gives today. Stored values are kept in the pipeline, and the step then needs no input.
 - **List folder** lists the files, the folders, or both in a folder, with or without its subfolders. A file filter (for example `$Ext == ".pdf"`) and a separate folder filter (for example `STARTSWITH($Name, "20")`) narrow the list. The folder filter only decides which folders are listed: files inside a folder that is not listed are still searched.
-- **Find files** searches a folder for the items that match each key of the step before it. An item can match when its name equals the key, when its name without extension equals the key, or when its name contains, starts with or ends with the key. Formula mode uses one formula for files and another for folders, for example `$1 == $Key && $Ext == ".pdf"` for files and `$Name == $Key` for folders. Keep keys with no match adds a row with `Found = FALSE` for each key that matched nothing. When a folder matches, the items inside it are skipped, so the folder is handled as a whole.
+- **Find files** searches a folder for the items that match each key of the step before it. An item can match when its name equals the key, when its name without extension equals the key, or when its name contains, starts with or ends with the key. Formula mode uses one formula for files and another for folders, for example `$1 == $Key && $Ext == ".pdf"` for files and `$Name == $Key` for folders. Keep keys with no match adds a row with `Found = FALSE` for each key that matched nothing. When a folder matches, the items inside it are skipped, so the folder is handled as a whole. A formula with an `==` test between a key value and an item value (such as `$Key == $Stem`, joined with `&&` to other tests) looks items up instead of trying every item for every key, so large folders stay fast; the result is the same.
 - **Save text / JSON** writes one column, or a list / set / map, to a UTF-8 text or JSON file. It never changes the table it reads.
   - **Text column**: one row per line, in row order, with no header. Choose any column, such as `Key`. Line breaks inside a value are kept.
   - **Text map**: one `key` + tab + `value` line per row, in row order. Choose the key column (usually `Key`) and the value column.
@@ -164,7 +185,7 @@ These steps change the disk. Run preview and their editors only show the plan, w
   - Copy and Move take a destination folder and an option to keep the folder structure. Files and folders each have their own optional subfolder formula (for example `$Key`) and new-name formula. A file keeps its extension.
   - When the target exists, the step can skip it, overwrite it, or rename to `name (2).ext`.
   - Delete sends items to the Recycle Bin unless Delete permanently is ticked.
-- **Merge folders** finds subfolders of a folder that belong together and moves everything from the others into one of them.
+- **Merge folders** finds subfolders of a folder that belong together and moves everything from the others into one of them. A condition such as `$A1 == $B1` looks matching folders up instead of testing every pair.
   - A match formula compares two folder names. `$A` and `$B` are the names, and `$A1` and `$B2` are their parts after a split. `$A1 == $B1` groups folders that share their first part.
   - A keep rule picks the folder that stays: first or last by name, shortest or longest name, or newest or oldest change.
   - Name clashes are renamed to `name (2).ext`.
@@ -216,6 +237,22 @@ powershell -NoProfile -File Tests\RunSaveTextTests.ps1
 
 They cover text and JSON content (including Arabic, quotes, line breaks and typed values), list/set/map results, `.txt` / `.json` defaults and custom extensions, column remapping, pipeline XML and dispatch, preview writing nothing, collision checks between save steps, and that a failed save leaves the old file untouched.
 
+The Highlight smoke checks can be run after building Release.
+
+```
+powershell -NoProfile -File Tests\RunHighlightTests.ps1
+```
+
+They cover single-sheet rules, the sheet to style, match formulas across sheets, `$2_Name` / `$2_C` and `$Matched` in conditions, rows paired by position, errors for a missing input or column, and the pipeline run with one result (or one per sheet in "each input on its own" mode).
+
+The matching smoke checks (shared by Fill columns and Highlight) can be run after building Release.
+
+```
+powershell -NoProfile -File Tests\RunMatchTests.ps1
+```
+
+They check that the lookup index finds exactly the rows a full check finds (numbers, numeric text, dates, case, blanks; first and last match; two and three sheets), `$MatchCount2` and the totals, Fill and Highlight summaries and failure counts, 20,000 × 20,000 rows in well under ten seconds, and that older Fill match keys converted to a match formula give the same table as before.
+
 The Run mode smoke checks can be run after building Release.
 
 ```
@@ -237,12 +274,12 @@ powershell -NoProfile -File Tests\RunPdfTests.ps1 -Platform x64
 Views/             MainWindow: a Frame that shows the pipeline page; step editors live in its right-hand Step panel.
 Features/Pipeline/ The main page (Builder mode): canvas, saved pipelines, running. Also Run mode: RunnerPage.xaml (the page the user sees) and RunnerWork.cs (its logic).
 Features/<Name>/   One step per folder: <Name>Page.xaml (the step editor, a UserControl shown in the Step panel) plus <Name>Work.cs (logic, no WPF).
-Excel/             Shared .xlsx reading and writing, cell styles (SheetStyle) and the style picker, column letters.
+Excel/             Shared .xlsx reading and writing, cell styles (SheetStyle) and the style picker, column letters, and RowMatcher (row matching across sheets for Fill columns and Highlight).
 Expressions/       Shared formula engine and the Variables help window.
 ```
 
 Each step keeps its logic in its `Work` class so the editor stays thin. Steps do not reference each other; only the pipeline references them. See `AGENTS.md` for the rules on adding a new step.
 
-Match rules in Compare, Fill columns and Filter & Sort support **AND (all rules)** and **OR (any rule)**. Existing pipelines keep AND unless changed. Fill columns uses the first matching A row in either mode; fill and highlight actions retain their order.
+Match rules in Compare, Fill columns and Filter & Sort support **AND (all rules)** and **OR (any rule)**. Existing pipelines keep AND unless changed. In Compare, OR with only `==` rules looks matching rows up instead of testing every pair of rows; other OR rules still check every pair. Fill columns steps that still use match keys take the first matching A row in either mode; fill and highlight actions retain their order.
 
 In Builder, enable **Allow editing match rules in Run mode** separately on each step that has matching conditions. It starts off. Run mode then shows that step's match rules, filters or conditions, including its AND/OR choice where applicable. Each rule editor has a **Variables...** button with help for that rule's variables, examples and the shared formula functions. Other step settings remain fixed, and rule edits apply only to the loaded run; the saved pipeline is never overwritten.

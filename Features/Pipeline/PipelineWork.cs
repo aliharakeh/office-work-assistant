@@ -379,7 +379,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case PipelineStepKind.ArrangeColumns: return "Pick, reorder and rename columns.";
                 case PipelineStepKind.EditHeaders: return "Add, clear or rename headers with text or formulas.";
                 case PipelineStepKind.Append: return "Stack the rows of several tables.";
-                case PipelineStepKind.Highlight: return "Colour cells or rows that match a condition.";
+                case PipelineStepKind.Highlight: return "Colour cells or rows that match a condition. Connect more sheets to read matching rows from them.";
                 case PipelineStepKind.FormatSheet: return "Style the sheet, header, data rows, and columns. Add filters or freeze panes.";
                 case PipelineStepKind.SaveText: return "Save column text, lists, sets or maps to a text / JSON file.";
                 case PipelineStepKind.LoadPdf: return "Read one PDF file or a column of PDF paths.";
@@ -709,6 +709,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 }
             }
             Order(def); // throws on a loop
+            foreach (var node in def.Nodes)
+                ConvertFillKeys(def, node);
             return def;
         }
 

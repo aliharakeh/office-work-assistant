@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using OfficeWorkAssistant.Excel;
 using OfficeWorkAssistant.Expressions;
 
@@ -34,6 +33,11 @@ namespace OfficeWorkAssistant.Features.FillColumns
         public bool JointLookups { get; set; }
         public List<FillColumnsKey> Keys { get; set; }
         public bool MatchAll { get; set; }
+        // With a match formula: use the last matching rows instead of the first.
+        public bool LastMatch { get; set; }
+        // With a match formula: rules also run on rows that found no match (other sheets read blank, $Matched is false).
+        // Older steps with match keys worked this way.
+        public bool FillUnmatched { get; set; }
         public List<FillColumnsRule> Rules { get; set; }
 
         public FillColumnsSettings()
@@ -50,6 +54,9 @@ namespace OfficeWorkAssistant.Features.FillColumns
         public int Matched { get; set; }
         public int Unmatched { get; set; }
         public int SharedKeys { get; set; }
+        // Rows the match formula matched more than once; only counted when asked for.
+        public int Ambiguous { get; set; }
+        public bool HasFormula { get; set; }
         public int Filled { get; set; }
         public int[] FilledByRule { get; set; }
     }
@@ -64,28 +71,27 @@ namespace OfficeWorkAssistant.Features.FillColumns
     {
         // maxRows <= 0 fills every B row (used for saving); a positive value keeps the preview small.
         public static FillColumnsResult Fill(IList<DataTable> sources, DataTable b, IList<FillColumnsKey> keys,
-            IList<FillColumnsRule> rules, int maxRows, bool matchAll = true, int outputInput = 1, string matchFormula = null)
+            IList<FillColumnsRule> rules, int maxRows, bool matchAll = true, int outputInput = 1, string matchFormula = null,
+            bool lastMatch = false, bool countAll = false, bool fillUnmatched = false)
         {
             if (b == null)
                 throw new InvalidOperationException("Connect the sheet you want to fill.");
             var inputTables = new List<DataTable>(sources);
             inputTables.Insert(outputInput - 1, b);
             var inputRows = new DataRow[inputTables.Count];
-            var searched = new List<int>();
-            Func<Func<string, object>, object> match = null;
-            if (!string.IsNullOrWhiteSpace(matchFormula))
+            // The shared matcher pairs rows (by position or by the match formula) and answers $MatchCount2,
+            // $Sum2_Qty, ... Older steps with match keys keep their own matching below.
+            RowMatcher matcher = null;
+            if (keys == null || keys.Count == 0)
             {
-                match = ExpressionEngine.Compile(matchFormula);
-                var references = new SortedSet<int>();
-                foreach (Match token in Regex.Matches(matchFormula, "\"[^\"]*\"|'[^']*'|\\$([0-9]+)_"))
+                if (!string.IsNullOrWhiteSpace(matchFormula) && ExpressionEngine.Validate(matchFormula) != null)
+                    throw new InvalidOperationException("Match formula: " + ExpressionEngine.Validate(matchFormula));
+                matcher = new RowMatcher(inputTables, outputInput, matchFormula, lastMatch, (row, name) =>
                 {
-                    if (!token.Groups[1].Success) continue;
-                    int input;
-                    if (!int.TryParse(token.Groups[1].Value, out input) || input < 1 || input > inputTables.Count)
-                        throw new InvalidOperationException("Match formula refers to an input that is not connected.");
-                    if (input != outputInput) references.Add(input - 1);
-                }
-                searched.AddRange(references);
+                    object value;
+                    TrySide(b, row, name, false, out value);
+                    return value;
+                });
             }
             var groups = new List<FillColumnsKey>[sources.Count];
             var indexes = new Dictionary<string, int>[sources.Count];
@@ -130,7 +136,13 @@ namespace OfficeWorkAssistant.Features.FillColumns
                 targets[i] = ExcelFile.FindColumn(table, name.Trim()) ?? ExcelFile.AddColumn(table, name);
             }
 
-            var result = new FillColumnsResult { Table = table, SharedKeys = duplicates, FilledByRule = new int[targets.Length] };
+            var result = new FillColumnsResult
+            {
+                Table = table,
+                SharedKeys = duplicates,
+                FilledByRule = new int[targets.Length],
+                HasFormula = matcher != null && matcher.HasFormula
+            };
             var matches = new DataRow[sources.Count];
             var done = new HashSet<DataColumn>();
             for (var r = 0; r < b.Rows.Count; r++)
@@ -164,26 +176,35 @@ namespace OfficeWorkAssistant.Features.FillColumns
                 }
                 for (int i = 0, source = 0; i < inputRows.Length; i++)
                     inputRows[i] = i == outputInput - 1 ? b.Rows[r] : matches[source++];
-                if (match != null)
+                if (matcher != null)
                 {
-                    bool found;
                     try
                     {
-                        found = FindMatch(inputTables, inputRows, searched, 0, match, b, b.Rows[r]);
+                        matcher.MoveTo(r);
+                        if (countAll && matcher.HasFormula && matcher.MatchCount > 1)
+                            result.Ambiguous++;
                     }
                     catch (Exception ex)
                     {
                         throw new InvalidOperationException("Match formula on output data row " + (r + 1) + ": " + ex.Message, ex);
                     }
-                    if (!found)
+                }
+                if (matcher != null && matcher.HasFormula)
+                {
+                    if (!matcher.Matched && !fillUnmatched)
                     {
                         result.Unmatched++;
                         table.Rows.Add(dest);
                         continue;
                     }
                     for (int i = 0, source = 0; i < inputRows.Length; i++)
-                        if (i != outputInput - 1) matches[source++] = inputRows[i];
-                    any = true;
+                    {
+                        if (i == outputInput - 1)
+                            continue;
+                        inputRows[i] = matcher.RowOf(i + 1);
+                        matches[source++] = inputRows[i];
+                    }
+                    any = matcher.Matched;
                 }
                 inputRows[outputInput - 1] = dest;
                 if (any)
@@ -201,7 +222,8 @@ namespace OfficeWorkAssistant.Features.FillColumns
                     Func<string, object> names = name =>
                     {
                         object value;
-                        if (!TryNumberedCell(inputTables, inputRows, outputInput, table, name, out value))
+                        if (!TryNumberedCell(inputTables, inputRows, outputInput, table, name, out value) &&
+                            (matcher == null || !matcher.TryFind(name, out value, false)))
                             Resolve(sources, matches, table, dest, col, name, out value);
                         return value;
                     };
@@ -226,32 +248,6 @@ namespace OfficeWorkAssistant.Features.FillColumns
             return result;
         }
 
-        static bool FindMatch(IList<DataTable> inputs, DataRow[] rows, IList<int> searched, int depth,
-            Func<Func<string, object>, object> formula, DataTable target, DataRow targetRow)
-        {
-            if (depth == searched.Count)
-            {
-                return ExpressionEngine.ToBool(formula(name =>
-                {
-                    object value;
-                    if (!TryNumberedCell(inputs, rows, 0, null, name, out value))
-                        TrySide(target, targetRow, name, false, out value);
-                    return value;
-                }));
-            }
-            int input = searched[depth];
-            if (inputs[input].Rows.Count == 0)
-                return FindMatch(inputs, rows, searched, depth + 1, formula, target, targetRow);
-
-            foreach (DataRow row in inputs[input].Rows)
-            {
-                rows[input] = row;
-                if (FindMatch(inputs, rows, searched, depth + 1, formula, target, targetRow))
-                    return true;
-            }
-            return false;
-        }
-
         static bool TryNumberedCell(IList<DataTable> inputs, DataRow[] rows, int outputInput,
             DataTable output, string name, out object value)
         {
@@ -263,6 +259,22 @@ namespace OfficeWorkAssistant.Features.FillColumns
                 throw new InvalidOperationException("Input " + input + " is not connected.");
             TryCell(input == outputInput ? output : inputs[input - 1], rows[input - 1], column, true, out value);
             return true;
+        }
+
+        // "812 of 900 rows matched; 14 matched more than one row (first used). 790 cells filled."
+        public static string Describe(FillColumnsResult r, int rows, bool lookups, bool lastMatch, bool fillUnmatched = false)
+        {
+            string text = "";
+            if (r.HasFormula)
+            {
+                text = r.Matched + " of " + rows + " rows matched";
+                if (r.Ambiguous > 0)
+                    text += "; " + r.Ambiguous + " matched more than one row (" + (lastMatch ? "last" : "first") + " used)";
+                text += fillUnmatched ? ". Rules also run on unmatched rows. " : ". Unmatched rows keep their values. ";
+            }
+            else if (lookups)
+                text = "Rows are paired by position. ";
+            return text + r.Filled + (r.Filled == 1 ? " cell" : " cells") + " filled.";
         }
 
         public static DataTable Run(DataTable a, DataTable b, FillColumnsSettings settings)

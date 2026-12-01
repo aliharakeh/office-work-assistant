@@ -81,7 +81,11 @@ namespace OfficeWorkAssistant.Features.FillColumns
             root.Children.Add(condition);
             root.Children.Add(Label("Write this value — quote text, such as \"In stock\", or enter a formula such as $Qty * 2"));
             root.Children.Add(_value);
-            _hint.Text = "Use $Name for a column on this row or $Value for the current target cell. Example: when $Qty > 0, set Status to \"In stock\".";
+            if (inputs.Count > 1)
+                root.Children.Add(new Expander { Header = "Use another sheet", Margin = new Thickness(0, 8, 0, 0), Content = OtherSheets(inputs, output) });
+            _hint.Text = "Use $Name for a column on this row or $Value for the current target cell. Example: when $Qty > 0, set Status to \"In stock\". " +
+                "$2_Name reads input 2's matched row, $MatchCount2 counts its matching rows, and $Sum2_Qty, $Avg2_Qty, $Min2_Qty, " +
+                "$Max2_Qty and $Join2_Name work over all of them.";
             for (int i = 0; i < inputs.Count; i++)
             {
                 int input = i + 1;
@@ -101,6 +105,76 @@ namespace OfficeWorkAssistant.Features.FillColumns
         {
             var win = new FillRuleWindow(owner, inputs, output, seed);
             return win.ShowDialog() == true ? win._result : null;
+        }
+
+        // One-click conditions and values that read the other connected sheets.
+        FrameworkElement OtherSheets(IList<DataTable> inputs, int output)
+        {
+            var others = new List<int>();
+            for (var i = 0; i < inputs.Count; i++)
+                if (i != output)
+                    others.Add(i + 1);
+
+            var conditions = new ComboBox { Margin = new Thickness(0, 2, 0, 4) };
+            var conditionFormulas = new List<string>();
+            foreach (var n in others)
+            {
+                conditions.Items.Add("Only rows found on input " + n);
+                conditionFormulas.Add("$MatchCount" + n + " > 0");
+                conditions.Items.Add("Only rows found exactly once on input " + n);
+                conditionFormulas.Add("$MatchCount" + n + " == 1");
+                conditions.Items.Add("Only rows missing from input " + n + " (with \"also run on rows with no match\")");
+                conditionFormulas.Add("$MatchCount" + n + " == 0");
+            }
+            conditions.SelectedIndex = 0;
+            var useCondition = new Button { Content = "Use condition", Width = 100, HorizontalAlignment = HorizontalAlignment.Left };
+            useCondition.Click += (sender, e) =>
+            {
+                _rows.SelectedIndex = 2;
+                _when.Text = conditionFormulas[Math.Max(0, conditions.SelectedIndex)];
+            };
+
+            var sheet = new ComboBox { Margin = new Thickness(0, 2, 0, 4) };
+            foreach (var n in others)
+                sheet.Items.Add("Input " + n);
+            var column = new ComboBox { Margin = new Thickness(0, 0, 0, 4) };
+            sheet.SelectionChanged += (sender, e) =>
+                column.ItemsSource = sheet.SelectedIndex < 0 ? null : ExcelColumns.Labels(inputs[others[sheet.SelectedIndex] - 1]);
+            sheet.SelectedIndex = 0;
+            column.SelectedIndex = 0;
+            var kinds = new[] { "Value of the matched row", "Total of all matching rows", "Average of all matching rows",
+                "Smallest of all matching rows", "Largest of all matching rows", "All matching values, joined with commas",
+                "Number of matching rows" };
+            var prefixes = new[] { "", "Sum", "Avg", "Min", "Max", "Join", "MatchCount" };
+            var kind = new ComboBox { ItemsSource = kinds, SelectedIndex = 0, Margin = new Thickness(0, 0, 0, 4) };
+            var useValue = new Button { Content = "Use value", Width = 100, HorizontalAlignment = HorizontalAlignment.Left };
+            useValue.Click += (sender, e) =>
+            {
+                if (sheet.SelectedIndex < 0)
+                    return;
+                int n = others[sheet.SelectedIndex];
+                var table = inputs[n - 1];
+                string prefix = prefixes[Math.Max(0, kind.SelectedIndex)];
+                if (prefix == "MatchCount")
+                {
+                    _value.Text = "$MatchCount" + n;
+                    return;
+                }
+                if (column.SelectedIndex < 0)
+                    return;
+                _value.Text = "$" + prefix + n + "_" + ExcelColumns.FormulaName(table, column.SelectedIndex);
+            };
+
+            var panel = new StackPanel();
+            panel.Children.Add(Label("Rows to fill"));
+            panel.Children.Add(conditions);
+            panel.Children.Add(useCondition);
+            panel.Children.Add(Label("Value to write"));
+            panel.Children.Add(sheet);
+            panel.Children.Add(column);
+            panel.Children.Add(kind);
+            panel.Children.Add(useValue);
+            return panel;
         }
 
         static TextBlock Label(string text)

@@ -130,7 +130,7 @@ internal static class RunPanelSmokeTests
                 new object[] { "FillColumns.FillRuleWindow", new object[] { null, new[] { table }, 0, null } },
                 new object[] { "Templates.TemplateColumnWindow", new object[] { null, table, null,
                     new List<OfficeWorkAssistant.Features.Templates.TemplateColumn>(), -1 } },
-                new object[] { "Highlight.HighlightRuleWindow", new object[] { null, table, null, 1 } },
+                new object[] { "Highlight.HighlightRuleWindow", new object[] { null, new[] { table, table }, 1, null, 1 } },
                 new object[] { "FormatSheet.ColumnFormatWindow", new object[] { null, table, 0, null } }
             };
             foreach (var dialogCase in dialogCases)
