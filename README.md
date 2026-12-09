@@ -47,6 +47,19 @@ For multiple workbooks, connect each Load file to the same processing step, then
 
 **Header row** in Load file is the sheet row that holds the headers: 1 by default. Rows above it are skipped and data starts on the row below. Enter 0 for a sheet without headers: every column is then named by its Excel letter (`A`, `B`, `C`...) and the first row is data. With **Name blank header cells by column letter** (on by default), a blank header cell is named by its letter too, for example a blank `D3` gives column `D`. Columns always start at column A, so a column's name and its letter match the sheet. These names exist only inside the pipeline: Save file writes them as blank header cells, and a table with no header row at all is saved without one. A real header wins over a letter name with the same text. Pipelines saved with the old **No header row** option open with header row 0, and old `Column3`-style names still find the third column.
 
+### Load folder
+Load folder reads many similar Excel files with one set of options: the same sheet (the first, a sheet by name, or every sheet), the same header row and blank-header naming as Load file. It reads every file in a folder that matches the file names (`*.xlsx;*.xlsm` by default, optionally with subfolders), or, when you connect a List folder or Find files step, the files in its path column. Excel's `~$` lock files are skipped. A file that cannot be read, or lacks the sheet, stops the step and is named; tick **Skip files that cannot be read** to leave such files out. The editor lists the first files it finds with their row counts.
+
+The result is either:
+- **One table with the rows of every file**, columns matched by header (ignoring case and spaces). A column only some files have is blank for the rest, or tick **Keep only columns every file has**. The **File** column (rename or clear it) holds the file each row came from. Rows keep their sheet row, so Save file can still update the original files in place.
+- **One result per file**, each named after its file (`Sales - Sheet2` when reading every sheet; a repeated name becomes `Sales (2)`). After a Run preview the step shows one output per file, labelled with its name, under a first output **All**:
+  - **All** carries every file. A step linked to it runs once per file with the same settings, Save file writes `result-Beirut.xlsx`, `result-Tripoli.xlsx`, and so on, and Append tables stacks them into one table.
+  - A file's own output carries only that file, so it can go through its own steps and be saved under its own name.
+
+  The outputs follow the files each preview finds (up to 50 files get their own output; All always has every file). When a file is gone, an output that still has a link stays, and running it says the file is missing, so a link is never dropped silently. A step added straight after Load folder links to All.
+
+In Run mode, a Load folder step without a connected file list asks for its folder.
+
 ### Filter & Sort
 - Conditions work on a column (pick a column, an operator and a value) or as a free formula such as `$A > 10 && $B == "OK"`. The column operators are `==`, `!=`, `>`, `>=`, `<`, `<=`, contains, starts with, ends with, is empty and is not empty.
 - Rows can match all conditions or any one of them.
@@ -107,9 +120,25 @@ Older saved steps that match with match keys are turned into the equivalent matc
   - only rows that repeat, for review
 
   An optional count column says how many rows shared the key. Kept rows stay in their original order.
+- **Group rows** turns the rows that share a key into one row. Rows belong together when the ticked key columns match, or when a key formula gives the same result (for example `TRIM($CustomerID)`); case and spaces at the ends can be ignored. Key columns keep their value. Every other column follows the rule picked for all columns (first non-blank by default) or its own rule:
+  - first, last, first non-blank or last non-blank value
+  - sum, count, count distinct, average, smallest or largest
+  - join all values or the distinct ones, with a separator
+  - the value from the row where a formula is largest or smallest, for example the latest `$Date`
+  - a formula on the grouped row, where `$Qty` is the grouped Qty: `$Qty * $Price`, `$Total / $Rows`
+  - leave the column out
+
+  **Add a formula column** adds a new column worked out the same way; formula columns run in order, so one can use another. A row count column (`Rows`) and a conflicts column, listing the columns that kept one value while the grouped rows had different ones, are optional. Groups keep the order of their first row.
 - **Arrange columns** lists every column in output order. Click a column's name to select it and use Up and Down to reorder; tick its box to keep it, and type a new name to rename it. Columns an earlier step adds later can be kept at the end or dropped.
 - **Edit headers** adds, edits or clears individual header names without removing their data. Choose Text, Formula or Clear for each column; Keep leaves the all-headers formula's result unchanged. An optional formula changes all existing headers first, then individual edits override it. Add blank column appends a new column with empty data cells. Formulas use the shared formula engine: `$Value` / `$Header` is the original header, `$Column` is its Excel letter, `$Index` is its number (starting at 1), and `$A` / `$Name` reads another original header. For example, `upper(trim($Value))` cleans all names, `"Field_" + $Column` generates names, and `if(isblank($Value), "Field_" + $Column, $Value)` fills only missing headers. Clear removes the name, keeping the column. Header settings stay in Builder mode.
 - **Append tables** stacks the rows of every linked step, in link order: input 1 first. Columns match by header (the 2nd `Qty` of one table with the 2nd `Qty` of another) or by position. Every column is kept, or only those all tables have. An optional source column holds each row's input step title, so rename the Load steps to label the rows, for example `January`. Deleting a link renumbers the remaining inputs.
+
+## Summaries and charts
+
+- **Summarize** works out totals per group, like a pivot table. Pick a column, or a formula such as `FORMAT($Date, "yyyy-MM")` for months, to make one row per value, or none for one row for the whole table. Add values: sum, count, count rows, count distinct, average, smallest, largest of a column, each with an optional header. **Split into columns by** a second column gives one column per value of it (`2025`, `2026`...), like a pivot table's columns. Rows can be sorted by group or by the first value (with a split, the row total), cut to the first N, and closed by a **Total** row worked out over every row. **Profile every column** instead lists, per input column, how many cells are filled and blank, how many distinct values, how many numbers with their sum, average, smallest and largest, and the most common value.
+- **Chart** adds a column, bar, line or pie chart that Save file draws as a real Excel chart, reading the cells it saves. Pick the labels along the axis (or the pie slices) and one or more number columns, one series each (a pie uses the first). Options: title, legend, values on the chart, stacked series, axis titles, size, and **Leave out the last row** for a Total row. The chart goes on the data's sheet to the right of the table, or on a sheet of its own (named `<sheet> chart` unless you name it). Chain Chart steps for several charts; they stack below each other. Chart is a style step: put it, with Highlight and Format sheet, right before Save file. Save file draws charts in **New file** and **New sheet** mode; **Update the original sheet** refuses a table with a chart, and a chart sheet whose name the workbook already has is refused before anything is written.
+
+Example, many similar branch files with repeated customers: Load folder (one table, File column) -> Clean text (trim the ID) -> Group rows (key `ID`; Qty: sum; Price and Name: from the row with the largest `$Date`; File: join distinct; new column Total = `$Qty * $Price`; conflicts column) -> Save file. For a report: ... -> Summarize (by Region, split by Year, Total row) -> Chart (column, leave out the last row) -> Chart (pie, own sheet) -> Save file.
 
 ## Style steps
 
@@ -253,6 +282,14 @@ powershell -NoProfile -File Tests\RunMatchTests.ps1
 
 They check that the lookup index finds exactly the rows a full check finds (numbers, numeric text, dates, case, blanks; first and last match; two and three sheets), `$MatchCount2` and the totals, Fill and Highlight summaries and failure counts, 20,000 × 20,000 rows in well under ten seconds, and that older Fill match keys converted to a match formula give the same table as before.
 
+The Load folder, Group rows, Summarize and Chart smoke checks can be run after building Release.
+
+```
+powershell -NoProfile -File Tests\RunAnalysisTests.ps1
+```
+
+They cover reading a folder (patterns, lock files, extra columns, common columns, every sheet, a file list input, broken files and missing sheets), stacked and per-file results reaching Save, grouping with every kind of rule and formula columns, summaries with splits, sorting, top N, totals and column profiles, charts written into new files and new sheets (validated against the Open XML schema), chart sheet name checks, Update mode refusing charts, and settings surviving the pipeline XML.
+
 The Run mode smoke checks can be run after building Release.
 
 ```
@@ -274,7 +311,7 @@ powershell -NoProfile -File Tests\RunPdfTests.ps1 -Platform x64
 Views/             MainWindow: a Frame that shows the pipeline page; step editors live in its right-hand Step panel.
 Features/Pipeline/ The main page (Builder mode): canvas, saved pipelines, running. Also Run mode: RunnerPage.xaml (the page the user sees) and RunnerWork.cs (its logic).
 Features/<Name>/   One step per folder: <Name>Page.xaml (the step editor, a UserControl shown in the Step panel) plus <Name>Work.cs (logic, no WPF).
-Excel/             Shared .xlsx reading and writing, cell styles (SheetStyle) and the style picker, column letters, and RowMatcher (row matching across sheets for Fill columns and Highlight).
+Excel/             Shared .xlsx reading and writing, cell styles (SheetStyle) and the style picker, column letters, RowMatcher (row matching across sheets for Fill columns and Highlight), Aggregate (sum, count, join... for Group rows and Summarize) and SheetChart (the charts Save draws).
 Expressions/       Shared formula engine and the Variables help window.
 ```
 

@@ -62,6 +62,14 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case PipelineStepKind.MergePdf: return "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M6,10 V14 H12 M18,10 V14 H12 M12,14 V21 M9,18 L12,21 L15,18";
                 case PipelineStepKind.SplitPdf: return "M8,3 H16 V10 H8 Z M12,10 V14 H5 V20 M12,14 H19 V20 M3,18 L5,20 L7,18 M17,18 L19,20 L21,18";
                 case PipelineStepKind.SavePdf: return "M4,2 H13 L18,7 V12 M13,2 V7 H18 M4,2 V22 H11 M15,13 V22 M11,18 L15,22 L19,18";
+                // Folder with an X: Excel files of a folder.
+                case PipelineStepKind.LoadFolder: return "M3,6 H10 L12,8 H21 V19 H3 Z M9.5,10.5 L14.5,16.5 M14.5,10.5 L9.5,16.5";
+                // Three rows joining into one.
+                case PipelineStepKind.GroupRows: return "M3,5 H8 M3,12 H8 M3,19 H8 M8,5 L13,12 M8,19 L13,12 M8,12 H20 M17,9 L20,12 L17,15";
+                // Sigma.
+                case PipelineStepKind.Summarize: return "M18,4 H6 L13,12 L6,20 H18";
+                // Bar chart on axes.
+                case PipelineStepKind.Chart: return "M3,3 V21 H21 M7,17 V12 M11,17 V7 M15,17 V10 M19,17 V5";
                 default: return "M4,4 H20 V20 H4 Z";
             }
         }

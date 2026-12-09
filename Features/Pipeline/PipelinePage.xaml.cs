@@ -62,13 +62,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
         static readonly PipelineStepKind[][] PaletteGroups =
         {
             // Excel, in the order a pipeline usually runs: load, rows, text and columns, two-table steps, style, save.
-            new[] { PipelineStepKind.Load,
-                PipelineStepKind.FilterSort, PipelineStepKind.RemoveDuplicates,
+            new[] { PipelineStepKind.Load, PipelineStepKind.LoadFolder,
+                PipelineStepKind.FilterSort, PipelineStepKind.RemoveDuplicates, PipelineStepKind.GroupRows,
                 PipelineStepKind.CleanText, PipelineStepKind.Templates, PipelineStepKind.SplitColumn,
                 PipelineStepKind.CombineColumns, PipelineStepKind.ArrangeColumns, PipelineStepKind.EditHeaders,
                 PipelineStepKind.Compare, PipelineStepKind.Append, PipelineStepKind.FillColumns,
-                PipelineStepKind.Highlight, PipelineStepKind.FormatSheet,
-                PipelineStepKind.Save },
+                PipelineStepKind.Summarize, PipelineStepKind.Highlight, PipelineStepKind.FormatSheet,
+                PipelineStepKind.Chart, PipelineStepKind.Save },
             new[] { PipelineStepKind.ValueList, PipelineStepKind.ListFolder, PipelineStepKind.FindFiles,
                 PipelineStepKind.SaveText, PipelineStepKind.FileAction, PipelineStepKind.MergeFolders },
             new[] { PipelineStepKind.LoadPdf, PipelineStepKind.ArrangePdf, PipelineStepKind.MergePdf,
@@ -536,9 +536,11 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
             // Building a chain connects each result to the same input role on the new step.
             var ports = PipelineWork.Ports(kind);
-            if (from != null && ports.Length > 0 && kind != PipelineStepKind.LoadPdf)
+            if (from != null && ports.Length > 0 && kind != PipelineStepKind.LoadPdf && kind != PipelineStepKind.LoadFolder)
             {
-                var outputs = PipelineWork.OutputPorts(from, _outputLayout);
+                // From Load folder, the next step takes All: one link, every file.
+                var outputs = from.Kind == PipelineStepKind.LoadFolder ? new[] { PipelineWork.PortOut }
+                    : PipelineWork.OutputPorts(from, _outputLayout);
                 for (int i = 0; i < outputs.Length; i++)
                     _def.Links.Add(new PipelineLink { From = from.Id, FromPort = outputs[i], To = node.Id,
                         Port = PipelineWork.VariablePort(kind, ports[0], i + 1) });
@@ -554,7 +556,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             BringIntoView(node);
             if (kind == PipelineStepKind.Load)
                 BrowseLoad(node);
-            else if (ports.Length == 0 || kind == PipelineStepKind.LoadPdf || from != null)
+            else if (ports.Length == 0 || kind == PipelineStepKind.LoadPdf || kind == PipelineStepKind.LoadFolder || from != null)
                 SetStatus("Added " + node.Title + ". Set it up in the panel on the right.");
             else
                 SetStatus("Added " + node.Title + ". Link an earlier step's right dot to its left dot, then set it up in the panel on the right.");
@@ -979,6 +981,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
             finally
             {
                 Mouse.OverrideCursor = null;
+            }
+            // Load folder steps get one output per file they just read.
+            if (PipelineWork.SyncFolderOutputs(_def, _cache))
+            {
+                MarkDirty();
+                if (RefreshPortViews())
+                    RedrawWires();
             }
 
             foreach (var view in _views.Values)

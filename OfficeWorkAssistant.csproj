@@ -190,6 +190,22 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Features\LoadFolder\LoadFolderPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Features\GroupRows\GroupRowsPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Features\Summarize\SummarizePage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Features\Chart\ChartPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Features\Append\AppendPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -304,6 +320,22 @@
       <DependentUpon>EditHeadersPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Features\EditHeaders\EditHeadersWork.cs" />
+    <Compile Include="Features\LoadFolder\LoadFolderPage.xaml.cs">
+      <DependentUpon>LoadFolderPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Features\LoadFolder\LoadFolderWork.cs" />
+    <Compile Include="Features\GroupRows\GroupRowsPage.xaml.cs">
+      <DependentUpon>GroupRowsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Features\GroupRows\GroupRowsWork.cs" />
+    <Compile Include="Features\Summarize\SummarizePage.xaml.cs">
+      <DependentUpon>SummarizePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Features\Summarize\SummarizeWork.cs" />
+    <Compile Include="Features\Chart\ChartPage.xaml.cs">
+      <DependentUpon>ChartPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Features\Chart\ChartWork.cs" />
     <Compile Include="Features\Append\AppendPage.xaml.cs">
       <DependentUpon>AppendPage.xaml</DependentUpon>
     </Compile>
@@ -328,6 +360,8 @@
     <Compile Include="Excel\ExcelColumns.cs" />
     <Compile Include="Excel\SheetStyle.cs" />
     <Compile Include="Excel\SheetOrigin.cs" />
+    <Compile Include="Excel\Aggregate.cs" />
+    <Compile Include="Excel\SheetChart.cs" />
     <Compile Include="Excel\SheetUpdate.cs" />
     <Compile Include="Excel\SheetPatch.cs" />
     <Compile Include="Excel\RowMatch.cs" />

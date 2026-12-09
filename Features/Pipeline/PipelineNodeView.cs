@@ -121,14 +121,26 @@ namespace OfficeWorkAssistant.Features.Pipeline
             {
                 var output = Port(outputs[i], true);
                 var number = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                output.ToolTip = outputs.Length == 1 ? "Drag from here to the next step's input" : "Result " + number;
+                bool folder = node.Kind == PipelineStepKind.LoadFolder;
+                output.ToolTip = folder ? (i == 0 ? "All files: the next step runs once per file" : "Only " + PipelineWork.FolderOutputLabel(outputs[i]))
+                    : outputs.Length == 1 ? "Drag from here to the next step's input" : "Result " + number;
                 output.Cursor = System.Windows.Input.Cursors.Cross;
                 var y = PortY(i, outputs.Length);
                 Canvas.SetLeft(output, Width - PortSize / 2);
                 Canvas.SetTop(output, y - PortSize / 2);
                 Root.Children.Add(output);
                 Outputs.Add(outputs[i], output);
-                if (outputs.Length > 1)
+                if (folder && outputs.Length > 1)
+                {
+                    // File names do not fit inside the box: they sit just above each output, outside it.
+                    var label = new TextBlock { Text = PipelineWork.FolderOutputLabel(outputs[i]), FontSize = 10,
+                        FontWeight = i == 0 ? FontWeights.Bold : FontWeights.Normal, Foreground = PortFill, IsHitTestVisible = false,
+                        MaxWidth = 110, TextTrimming = TextTrimming.CharacterEllipsis };
+                    Canvas.SetLeft(label, Width + PortSize / 2 + 2);
+                    Canvas.SetTop(label, y - 15);
+                    Root.Children.Add(label);
+                }
+                else if (outputs.Length > 1)
                 {
                     var label = new TextBlock { Text = number, FontSize = 10, FontWeight = FontWeights.Bold,
                         Foreground = PortFill, IsHitTestVisible = false };

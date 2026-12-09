@@ -868,7 +868,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
             {
                 var to = PipelineWork.Find(_def, _selectedLink.To);
                 var from = _views[_selectedLink.From];
-                var output = from.Outputs.Count > 1
+                var output = from.Node.Kind == PipelineStepKind.LoadFolder && from.Outputs.Count > 1
+                    ? " (" + PipelineWork.FolderOutputLabel(_selectedLink.FromPort) + ")"
+                    : from.Outputs.Count > 1
                     ? string.IsNullOrEmpty(_selectedLink.FromPort) ? " (all results)" :
                         " (result " + from.OutputNumber(_selectedLink.FromPort).ToString(CultureInfo.InvariantCulture) + ")"
                     : "";

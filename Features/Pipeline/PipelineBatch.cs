@@ -10,6 +10,7 @@ using OfficeWorkAssistant.Features.Append;
 using OfficeWorkAssistant.Features.FileOps;
 using OfficeWorkAssistant.Features.FillColumns;
 using OfficeWorkAssistant.Features.Highlight;
+using OfficeWorkAssistant.Features.LoadFolder;
 using OfficeWorkAssistant.Features.MergeDuplicates;
 using OfficeWorkAssistant.Features.Pdf;
 using OfficeWorkAssistant.Features.SaveText;
@@ -36,12 +37,14 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
         static bool MapsOutputs(PipelineStepKind kind)
         {
-            return Ports(kind).Length != 0 && !CombinesInputs(kind) && kind != PipelineStepKind.Compare;
+            // Load folder's results depend on the files found, so they always travel together.
+            return Ports(kind).Length != 0 && !CombinesInputs(kind) && kind != PipelineStepKind.Compare &&
+                kind != PipelineStepKind.LoadFolder;
         }
 
         public static string[] OutputPorts(PipelineNode node, IDictionary<string, string[]> layout)
         {
-            return MapsOutputs(node.Kind) ? layout[node.Id] : new[] { PortOut };
+            return MapsOutputs(node.Kind) || node.Kind == PipelineStepKind.LoadFolder ? layout[node.Id] : new[] { PortOut };
         }
 
         // Each key follows the incoming link that produced the result. Old links may carry
@@ -74,6 +77,11 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     CompactPorts(def, node.Id);
                 }
 
+                if (node.Kind == PipelineStepKind.LoadFolder)
+                {
+                    layout.Add(node.Id, FolderOutputs(def, node));
+                    continue;
+                }
                 var ports = Ports(node.Kind);
                 if (ports.Length == 0 || CombinesInputs(node.Kind) || UsesStoredValues(node))
                 {
@@ -116,7 +124,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 var source = Find(def, link.From);
                 var upstream = layout[link.From];
                 int index = OutputIndex(source, link, upstream);
-                if (index >= 0)
+                // Load folder's All output is one batch, however many files it holds.
+                if (index >= 0 || (index == -1 && source.Kind == PipelineStepKind.LoadFolder))
                     keys.Add(link.Id);
                 else if (index == -1)
                     foreach (var key in upstream)
@@ -128,6 +137,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
         // -1 carries the entire result, and -2 refers to a missing socket.
         static int OutputIndex(PipelineNode source, PipelineLink link, string[] keys)
         {
+            if (source.Kind == PipelineStepKind.LoadFolder)
+            {
+                if (string.IsNullOrEmpty(link.FromPort) || link.FromPort == PortOut)
+                    return -1;
+                int at = Array.IndexOf(keys, link.FromPort);
+                return at < 0 ? -2 : at;
+            }
             if (string.IsNullOrEmpty(link.FromPort) || (link.FromPort == PortOut && !MapsOutputs(source.Kind)))
                 return -1;
             if (!MapsOutputs(source.Kind))
@@ -149,11 +165,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
             IDictionary<string, string[]> layout)
         {
             var source = Find(def, link.From);
-            int index = OutputIndex(source, link, layout[link.From]);
+            var keys = layout[link.From];
+            int index = OutputIndex(source, link, keys);
             var items = ResultItems(table);
+            if (source.Kind == PipelineStepKind.LoadFolder && index >= 0)
+                return new[] { FolderItem(source, link.FromPort, items) };
             if (index < -1 || index >= items.Count)
                 throw new InvalidOperationException("Reconnect the output from '" + source.Title + "'. It no longer has that result.");
-            return index == -1 || items.Count == 1 ? items : new[] { items[index] };
+            // One output standing for a batch whose size is only known when it runs (Load folder): all of it.
+            return index == -1 || items.Count == 1 || keys.Length == 1 ? items : new[] { items[index] };
         }
 
         static bool UsesStoredValues(PipelineNode node)
@@ -409,11 +429,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 return Finish(node, first, second, new List<PipelineItem> { OutputItem(node, table, target.Name) });
             }
 
+            if (node.Kind == PipelineStepKind.LoadFolder)
+                return Finish(node, first, second, LoadFolderItems(node, first));
+
             if (CombinesInputs(node.Kind))
             {
                 var tables = first.ConvertAll(item => item.Table);
-                if (node.Kind == PipelineStepKind.Append && tables.Count < 2)
-                    throw new InvalidOperationException("Connect at least two tables to append. One connection can carry several tables.");
+                // One table is fine: a folder or file list may hold a single file today.
+                if (node.Kind == PipelineStepKind.Append && tables.Count == 0)
+                    throw new InvalidOperationException("Connect the tables to append. One connection can carry several tables.");
                 var table = node.Kind == PipelineStepKind.Append
                     ? AppendWork.Run(tables, first.ConvertAll(item => item.Name), (AppendSettings)node.Settings)
                     : PdfWork.Merge(tables, (MergePdfSettings)node.Settings);
@@ -488,7 +512,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         // Load sets them itself, and Save passes its input on or plans from it.
         static DataTable Finish(PipelineNode node, List<PipelineItem> first, List<PipelineItem> second, List<PipelineItem> results)
         {
-            if (node.Kind != PipelineStepKind.Load && node.Kind != PipelineStepKind.Save)
+            if (node.Kind != PipelineStepKind.Load && node.Kind != PipelineStepKind.LoadFolder && node.Kind != PipelineStepKind.Save)
             {
                 var inputs = first.ConvertAll(item => item.Table);
                 inputs.AddRange(second.ConvertAll(item => item.Table));
@@ -500,6 +524,132 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 }
             }
             return Pack(results);
+        }
+
+        // Every sheet the step reads, stacked into one table or one result each.
+        static List<PipelineItem> LoadFolderItems(PipelineNode node, List<PipelineItem> inputs)
+        {
+            var settings = (LoadFolderSettings)node.Settings;
+            var paths = new List<string>();
+            if (inputs.Count == 0)
+                paths = LoadFolderWork.Paths(null, settings);
+            else
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var input in inputs)
+                {
+                    foreach (var path in LoadFolderWork.Paths(input.Table, LoadFolderToLetters(settings, input.Table, true)))
+                    {
+                        if (seen.Add(path))
+                            paths.Add(path);
+                    }
+                }
+            }
+            if (paths.Count == 0)
+                throw new InvalidOperationException(inputs.Count == 0
+                    ? "No files in " + settings.Folder + " match " + settings.Pattern + "."
+                    : "The input lists no files to read.");
+            var sheets = LoadFolderWork.Read(LoadFolderWork.Load(paths, settings, 0));
+            if (sheets.Count == 0)
+                throw new InvalidOperationException("None of the " + paths.Count.ToString(CultureInfo.InvariantCulture) + " files could be read.");
+
+            var results = new List<PipelineItem>();
+            if (settings.Output == LoadFolderOutput.PerFile)
+            {
+                LoadFolderWork.NameUniquely(sheets);
+                foreach (var sheet in sheets)
+                    results.Add(OutputItem(node, sheet.Table, sheet.Name));
+                return results;
+            }
+            var table = AppendWork.Run(sheets.ConvertAll(sheet => sheet.Table), sheets.ConvertAll(sheet => sheet.Name),
+                new AppendSettings { Match = AppendMatch.ByHeader, CommonOnly = settings.CommonOnly, SourceHeader = settings.SourceHeader ?? "" });
+            table.TableName = node.Title;
+            results.Add(OutputItem(node, table, node.Title));
+            return results;
+        }
+
+        public const string FilePortPrefix = "File:";
+
+        // "All" (PortOut), then one output per file the last run found, then any file output a link still
+        // uses although that file is gone, so the link stays and the run says what is wrong.
+        static string[] FolderOutputs(PipelineDefinition def, PipelineNode node)
+        {
+            var keys = new List<string> { PortOut };
+            var settings = node.Settings as LoadFolderSettings;
+            if (settings != null && settings.Output == LoadFolderOutput.PerFile && settings.Files != null)
+            {
+                foreach (var name in settings.Files)
+                {
+                    if (keys.Count > LoadFolderWork.MaxFileOutputs)
+                        break;
+                    if (!keys.Contains(FilePortPrefix + name))
+                        keys.Add(FilePortPrefix + name);
+                }
+            }
+            foreach (var link in def.Links)
+            {
+                if (link.From == node.Id && link.FromPort != null && link.FromPort.StartsWith(FilePortPrefix, StringComparison.Ordinal) &&
+                    !keys.Contains(link.FromPort))
+                    keys.Add(link.FromPort);
+            }
+            return keys.ToArray();
+        }
+
+        // The output's label on the canvas: "All" or the file's name.
+        public static string FolderOutputLabel(string port)
+        {
+            return port != null && port.StartsWith(FilePortPrefix, StringComparison.Ordinal) ? port.Substring(FilePortPrefix.Length) : "All";
+        }
+
+        static PipelineItem FolderItem(PipelineNode source, string port, IList<PipelineItem> items)
+        {
+            var settings = source.Settings as LoadFolderSettings;
+            string name = FolderOutputLabel(port);
+            if (settings != null && settings.Output != LoadFolderOutput.PerFile)
+                throw new InvalidOperationException("'" + source.Title + "' stacks its files into one table, so it has no output for " + name +
+                    ". Choose One result per file, or link from All.");
+            foreach (var item in items)
+            {
+                if (string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return item;
+            }
+            throw new InvalidOperationException("'" + name + "' is not among the files '" + source.Title +
+                "' read. Link from another file's output or from All, or delete the link.");
+        }
+
+        // After a run, each Load folder step that keeps one result per file lists those results as its outputs.
+        // True when an output list changed (the canvas redraws the step).
+        public static bool SyncFolderOutputs(PipelineDefinition def, IDictionary<string, DataTable> cache)
+        {
+            bool changed = false;
+            foreach (var node in def.Nodes)
+            {
+                var settings = node.Settings as LoadFolderSettings;
+                DataTable table;
+                if (node.Kind != PipelineStepKind.LoadFolder || settings == null || settings.Output != LoadFolderOutput.PerFile ||
+                    !cache.TryGetValue(node.Id, out table))
+                    continue;
+                var names = new List<string>();
+                foreach (var item in ResultItems(table))
+                    names.Add(item.Name);
+                if (Same(settings.Files, names))
+                    continue;
+                settings.Files = names;
+                changed = true;
+            }
+            return changed;
+        }
+
+        static bool Same(List<string> a, List<string> b)
+        {
+            if (a == null || a.Count != b.Count)
+                return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a[i] != b[i])
+                    return false;
+            }
+            return true;
         }
 
         static PipelineItem ItemAt(List<PipelineItem> items, int index)
@@ -535,7 +685,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
         {
             // Save file passes the original table through so it retains its sheet style.
             if (!IsStyleKind(node.Kind) && node.Kind != PipelineStepKind.Save)
+            {
                 ExcelFile.ClearStyle(table);
+                ExcelFile.ClearCharts(table);
+            }
             if (node.Kind != PipelineStepKind.Save && node.Kind != PipelineStepKind.LoadPdf &&
                 node.Kind != PipelineStepKind.ArrangePdf && node.Kind != PipelineStepKind.MergePdf && node.Kind != PipelineStepKind.SplitPdf)
                 PdfWork.ClearDocuments(table);

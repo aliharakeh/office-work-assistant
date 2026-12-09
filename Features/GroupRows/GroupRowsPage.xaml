@@ -1,0 +1,80 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="OfficeWorkAssistant.Features.GroupRows.GroupRowsPage" Background="White">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/OfficeWorkAssistant;component/Excel/EditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="Shown" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel Margin="0,4,0,0">
+        <TextBlock x:Name="InputInfo" Foreground="#777" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap" />
+        <GroupBox Header="Rows belong together when">
+            <StackPanel Margin="6">
+                <RadioButton x:Name="ByColumnsBox" Content="these columns match" Margin="0,0,0,2" Checked="Mode_Changed" />
+                <RadioButton x:Name="ByFormulaBox" Content="a formula gives the same result" Margin="0,0,0,6" Checked="Mode_Changed" />
+                <StackPanel x:Name="ColumnsPanel">
+                    <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="KeyList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding Include, Mode=TwoWay}" Margin="0,0,12,4" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+                <StackPanel x:Name="FormulaPanel" Visibility="Collapsed">
+                    <TextBox x:Name="FormulaBox" Margin="0,0,0,6" HorizontalAlignment="Stretch" />
+                    <Button Content="Help..." Width="60" Click="Help_Click" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                    <TextBlock Foreground="#666" TextWrapping="Wrap" Text="Worked out for every row; rows with the same result are grouped. E.g. TRIM($CustomerID), LOWER($Email) &amp; &quot;|&quot; &amp; $Branch." />
+                </StackPanel>
+                <StackPanel Margin="0,6,0,0">
+                    <CheckBox x:Name="IgnoreCaseBox" Content="Ignore upper / lower case" Margin="0,0,12,4" />
+                    <CheckBox x:Name="TrimBox" Content="Ignore spaces at the start and end" Margin="0,0,12,4" />
+                </StackPanel>
+            </StackPanel>
+        </GroupBox>
+        <GroupBox Header="Combine each column" Margin="0,8,0,0">
+            <StackPanel Margin="6">
+                <TextBlock Text="Columns without their own rule" Margin="0,0,0,2" />
+                <ComboBox x:Name="DefaultRuleBox" Margin="0,0,0,8" HorizontalAlignment="Stretch" />
+                <ItemsControl x:Name="ColumnList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="#E3E7EB" BorderThickness="0,0,0,1" Padding="0,4,0,6">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Remove" Padding="6,0,6,0" Margin="6,0,0,0" Click="Remove_Click"
+                                            Visibility="{Binding IsNew, Converter={StaticResource Shown}}" />
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <ComboBox ItemsSource="{Binding Choices}" SelectedIndex="{Binding RuleIndex, Mode=TwoWay}" Margin="0,3,0,0"
+                                        IsEnabled="{Binding CanChoose}" Visibility="{Binding IsExisting, Converter={StaticResource Shown}}" />
+                                    <StackPanel Visibility="{Binding IsNew, Converter={StaticResource Shown}}" Margin="0,3,0,0">
+                                        <TextBlock Text="Header" Foreground="#666" FontSize="11" />
+                                        <TextBox Text="{Binding Header, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel Visibility="{Binding TextShown, Converter={StaticResource Shown}}" Margin="0,3,0,0">
+                                        <TextBlock Text="{Binding TextHint}" Foreground="#666" FontSize="11" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Content="Add a formula column" HorizontalAlignment="Left" Padding="8,2,8,2" Margin="0,6,0,6" Click="Add_Click" />
+                <TextBlock Foreground="#666" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
+                    Text="A formula on the grouped row sees the grouped values: $Qty is the combined Qty, $Rows the row count. Formula columns run in order, so one can use another." />
+                <TextBlock Text="Row count column (blank = none)" Margin="0,0,0,2" />
+                <TextBox x:Name="CountBox" Margin="0,0,0,6" HorizontalAlignment="Stretch" />
+                <TextBlock Text="Conflicts column (blank = none)" Margin="0,0,0,2" />
+                <TextBox x:Name="ConflictBox" Margin="0,0,0,4" HorizontalAlignment="Stretch"
+                    ToolTip="Lists the columns that kept one value while the grouped rows had different ones." />
+            </StackPanel>
+        </GroupBox>
+        <Button Content="Apply to step" Width="120" HorizontalAlignment="Left" Margin="0,8,0,6" Click="Apply_Click" />
+        <TextBlock x:Name="Status" Foreground="#777" FontSize="11" TextWrapping="Wrap" />
+    </StackPanel>
+</UserControl>

@@ -10,6 +10,7 @@ using Microsoft.Win32;
 using OfficeWorkAssistant.Excel;
 using OfficeWorkAssistant.Features.Append;
 using OfficeWorkAssistant.Features.ArrangeColumns;
+using OfficeWorkAssistant.Features.Chart;
 using OfficeWorkAssistant.Features.EditHeaders;
 using OfficeWorkAssistant.Features.CleanText;
 using OfficeWorkAssistant.Features.ExcelProcessing;
@@ -17,12 +18,15 @@ using OfficeWorkAssistant.Features.FileOps;
 using OfficeWorkAssistant.Features.FilterSort;
 using OfficeWorkAssistant.Features.FillColumns;
 using OfficeWorkAssistant.Features.FormatSheet;
+using OfficeWorkAssistant.Features.GroupRows;
 using OfficeWorkAssistant.Features.Highlight;
+using OfficeWorkAssistant.Features.LoadFolder;
 using OfficeWorkAssistant.Features.MergeDuplicates;
 using OfficeWorkAssistant.Features.SaveText;
 using OfficeWorkAssistant.Features.Pdf;
 using OfficeWorkAssistant.Features.RemoveDuplicates;
 using OfficeWorkAssistant.Features.SplitCombine;
+using OfficeWorkAssistant.Features.Summarize;
 using OfficeWorkAssistant.Features.Templates;
 
 namespace OfficeWorkAssistant.Features.Pipeline
@@ -251,6 +255,35 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     var s = node.Settings as FormatSheetSettings;
                     return new FormatSheetPage(input, labels[0], s == null ? null : PipelineWork.FormatSheetToLetters(s, input, false),
                         r => use(PipelineWork.FormatSheetToNames(r, input)));
+                }
+                case PipelineStepKind.LoadFolder:
+                {
+                    var input = inputs.Length > 0 ? inputs[0] : null;
+                    var s = node.Settings as LoadFolderSettings;
+                    return new LoadFolderPage(input, labels.Length > 0 ? labels[0] : null,
+                        s == null ? null : PipelineWork.LoadFolderToLetters(s, input, false),
+                        r => use(PipelineWork.LoadFolderToNames(r, input)));
+                }
+                case PipelineStepKind.GroupRows:
+                {
+                    var input = inputs[0];
+                    var s = node.Settings as GroupRowsSettings;
+                    return new GroupRowsPage(input, labels[0], s == null ? null : PipelineWork.GroupRowsToLetters(s, input, false),
+                        r => use(PipelineWork.GroupRowsToNames(r, input)));
+                }
+                case PipelineStepKind.Summarize:
+                {
+                    var input = inputs[0];
+                    var s = node.Settings as SummarizeSettings;
+                    return new SummarizePage(input, labels[0], s == null ? null : PipelineWork.SummarizeToLetters(s, input, false),
+                        r => use(PipelineWork.SummarizeToNames(r, input)));
+                }
+                case PipelineStepKind.Chart:
+                {
+                    var input = inputs[0];
+                    var s = node.Settings as ChartSettings;
+                    return new ChartPage(input, labels[0], s == null ? null : PipelineWork.ChartToLetters(s, input, false),
+                        r => use(PipelineWork.ChartToNames(r, input)));
                 }
                 default:
                     throw new InvalidOperationException("No editor for " + node.Kind + ".");

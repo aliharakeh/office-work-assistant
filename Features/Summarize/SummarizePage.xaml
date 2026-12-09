@@ -1,0 +1,73 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="OfficeWorkAssistant.Features.Summarize.SummarizePage" Background="White">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/OfficeWorkAssistant;component/Excel/EditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel Margin="0,4,0,0">
+        <TextBlock x:Name="InputInfo" Foreground="#777" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap" />
+        <RadioButton x:Name="SummaryModeBox" Content="Totals per group (like a pivot table)" Margin="0,0,0,2" Checked="Mode_Changed" />
+        <RadioButton x:Name="ProfileModeBox" Content="Profile every column (filled, blank, distinct, totals)" Margin="0,0,0,8" Checked="Mode_Changed" />
+        <StackPanel x:Name="SummaryPanel">
+            <GroupBox Header="One row per">
+                <StackPanel Margin="6">
+                    <RadioButton x:Name="ByColumnBox" Content="value of a column" Margin="0,0,0,2" Checked="Group_Changed" />
+                    <ComboBox x:Name="GroupColumnBox" Margin="18,0,0,6" HorizontalAlignment="Stretch" />
+                    <RadioButton x:Name="ByFormulaBox" Content="result of a formula" Margin="0,0,0,2" Checked="Group_Changed" />
+                    <StackPanel x:Name="FormulaPanel" Margin="18,0,0,0">
+                        <TextBox x:Name="FormulaBox" Margin="0,0,0,4" HorizontalAlignment="Stretch"
+                            ToolTip="E.g. FORMAT($Date, &quot;yyyy-MM&quot;) for months, YEAR($Date), LEFT($Code, 3)" />
+                        <Button Content="Help..." Width="60" Click="Help_Click" Margin="0,0,0,4" HorizontalAlignment="Left" />
+                        <TextBlock Text="Header of the group column" Foreground="#666" FontSize="11" />
+                        <TextBox x:Name="GroupHeaderBox" Margin="0,0,0,4" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                    <TextBlock Text="Split into columns by (optional)" Margin="0,6,0,2" />
+                    <ComboBox x:Name="SplitBox" Margin="0,0,0,2" HorizontalAlignment="Stretch" />
+                    <CheckBox x:Name="IgnoreCaseBox" Content="Ignore upper / lower case in groups" Margin="0,6,0,0" />
+                </StackPanel>
+            </GroupBox>
+            <GroupBox Header="Work out" Margin="0,8,0,0">
+                <StackPanel Margin="6">
+                    <ItemsControl x:Name="ValueList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="#E3E7EB" BorderThickness="0,0,0,1" Padding="0,4,0,6">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Remove" Padding="6,0,6,0" Margin="6,0,0,0" Click="Remove_Click" />
+                                            <ComboBox ItemsSource="{Binding Functions}" SelectedIndex="{Binding FunctionIndex, Mode=TwoWay}" />
+                                        </DockPanel>
+                                        <ComboBox ItemsSource="{Binding Columns}" SelectedIndex="{Binding ColumnIndex, Mode=TwoWay}" Margin="0,3,0,0"
+                                            IsEnabled="{Binding NeedsColumn}" />
+                                        <TextBlock Text="Header (blank = automatic)" Foreground="#666" FontSize="11" Margin="0,3,0,0" />
+                                        <TextBox Text="{Binding Header, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Add a value" HorizontalAlignment="Left" Padding="8,2,8,2" Margin="0,6,0,0" Click="Add_Click" />
+                </StackPanel>
+            </GroupBox>
+            <GroupBox Header="Rows" Margin="0,8,0,0">
+                <StackPanel Margin="6">
+                    <TextBlock Text="Order" Margin="0,0,0,2" />
+                    <ComboBox x:Name="SortBox" Margin="0,0,0,6" HorizontalAlignment="Stretch">
+                        <ComboBoxItem Content="As they first appear" />
+                        <ComboBoxItem Content="By group, A to Z / smallest first" />
+                        <ComboBoxItem Content="By group, Z to A / largest first" />
+                        <ComboBoxItem Content="By the first value, smallest first" />
+                        <ComboBoxItem Content="By the first value, largest first" />
+                    </ComboBox>
+                    <TextBlock Text="Keep only the first rows (0 = all)" Margin="0,0,0,2" />
+                    <TextBox x:Name="TopBox" Width="72" HorizontalAlignment="Left" Margin="0,0,0,6" />
+                    <CheckBox x:Name="TotalBox" Content="Add a Total row at the end" />
+                </StackPanel>
+            </GroupBox>
+        </StackPanel>
+        <Button Content="Apply to step" Width="120" HorizontalAlignment="Left" Margin="0,8,0,6" Click="Apply_Click" />
+        <TextBlock x:Name="Status" Foreground="#777" FontSize="11" TextWrapping="Wrap" />
+    </StackPanel>
+</UserControl>

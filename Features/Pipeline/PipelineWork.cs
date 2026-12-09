@@ -7,12 +7,15 @@ using System.Xml.Serialization;
 using OfficeWorkAssistant.Excel;
 using OfficeWorkAssistant.Features.Append;
 using OfficeWorkAssistant.Features.ArrangeColumns;
+using OfficeWorkAssistant.Features.Chart;
 using OfficeWorkAssistant.Features.EditHeaders;
 using OfficeWorkAssistant.Features.CleanText;
 using OfficeWorkAssistant.Features.ExcelProcessing;
 using OfficeWorkAssistant.Features.FileOps;
 using OfficeWorkAssistant.Features.FormatSheet;
+using OfficeWorkAssistant.Features.GroupRows;
 using OfficeWorkAssistant.Features.Highlight;
+using OfficeWorkAssistant.Features.LoadFolder;
 using OfficeWorkAssistant.Features.MergeDuplicates;
 using OfficeWorkAssistant.Features.SaveText;
 using OfficeWorkAssistant.Features.Pdf;
@@ -20,6 +23,7 @@ using OfficeWorkAssistant.Features.FilterSort;
 using OfficeWorkAssistant.Features.FillColumns;
 using OfficeWorkAssistant.Features.RemoveDuplicates;
 using OfficeWorkAssistant.Features.SplitCombine;
+using OfficeWorkAssistant.Features.Summarize;
 using OfficeWorkAssistant.Features.Templates;
 
 namespace OfficeWorkAssistant.Features.Pipeline
@@ -52,7 +56,11 @@ namespace OfficeWorkAssistant.Features.Pipeline
         ArrangePdf,
         MergePdf,
         SplitPdf,
-        SavePdf
+        SavePdf,
+        LoadFolder,
+        GroupRows,
+        Summarize,
+        Chart
     }
 
     public enum SaveStepMode
@@ -175,6 +183,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
         [XmlElement("MergePdf", typeof(MergePdfSettings))]
         [XmlElement("SplitPdf", typeof(SplitPdfSettings))]
         [XmlElement("SavePdf", typeof(SavePdfSettings))]
+        [XmlElement("LoadFolder", typeof(LoadFolderSettings))]
+        [XmlElement("GroupRows", typeof(GroupRowsSettings))]
+        [XmlElement("Summarize", typeof(SummarizeSettings))]
+        [XmlElement("Chart", typeof(ChartSettings))]
         public object Settings { get; set; }
     }
 
@@ -275,7 +287,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
         public static bool IsOptionalInput(PipelineStepKind kind, string port)
         {
-            return kind == PipelineStepKind.ValueList || CombinesInputs(kind) ||
+            return kind == PipelineStepKind.ValueList || CombinesInputs(kind) || kind == PipelineStepKind.LoadFolder ||
                 (kind == PipelineStepKind.FillColumns && port == PortA) ||
                 (port != PortIn && port != PortA && port != PortB) ||
                 kind == PipelineStepKind.LoadPdf || (kind == PipelineStepKind.ArrangePdf && port == PortB);
@@ -353,6 +365,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case PipelineStepKind.MergePdf: return "Merge PDFs";
                 case PipelineStepKind.SplitPdf: return "Split PDF";
                 case PipelineStepKind.SavePdf: return "Save PDF";
+                case PipelineStepKind.LoadFolder: return "Load folder";
+                case PipelineStepKind.GroupRows: return "Group rows";
+                case PipelineStepKind.Summarize: return "Summarize";
+                case PipelineStepKind.Chart: return "Chart";
                 default: return "Save file";
             }
         }
@@ -387,6 +403,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case PipelineStepKind.MergePdf: return "Combine PDF documents in input order or interleave their pages.";
                 case PipelineStepKind.SplitPdf: return "Divide PDF documents into groups of pages.";
                 case PipelineStepKind.SavePdf: return "Write the PDF documents to disk.";
+                case PipelineStepKind.LoadFolder: return "Read every Excel file in a folder, or the files a list names, the same way. Stack them or keep one result per file.";
+                case PipelineStepKind.GroupRows: return "One row per key: combine repeated rows with a rule or formula per column.";
+                case PipelineStepKind.Summarize: return "Totals per group (sum, count, average...), optionally split into columns, or a profile of every column.";
+                case PipelineStepKind.Chart: return "Add a column, bar, line or pie chart that Save file draws in the workbook.";
                 default: return "Write the result to an Excel file.";
             }
         }
@@ -422,7 +442,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         // Steps that style the table for Save. Their result keeps the style; every other step drops it.
         public static bool IsStyleKind(PipelineStepKind kind)
         {
-            return kind == PipelineStepKind.Highlight || kind == PipelineStepKind.FormatSheet;
+            return kind == PipelineStepKind.Highlight || kind == PipelineStepKind.FormatSheet || kind == PipelineStepKind.Chart;
         }
 
         // Steps that change the disk. They only plan until Run and save files.
@@ -463,6 +483,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 return port == PortA ? "A (main PDF)" : "B (insert pages)";
             if (kind == PipelineStepKind.LoadPdf)
                 return "optional PDF paths";
+            if (kind == PipelineStepKind.LoadFolder)
+                return "optional file paths";
             if (kind == PipelineStepKind.MergePdf)
                 return "PDF input " + AppendPortNumber(port).ToString(CultureInfo.InvariantCulture);
             if (kind == PipelineStepKind.Append)
@@ -753,6 +775,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case PipelineStepKind.MergePdf: return settings is MergePdfSettings;
                 case PipelineStepKind.SplitPdf: return settings is SplitPdfSettings;
                 case PipelineStepKind.SavePdf: return settings is SavePdfSettings;
+                case PipelineStepKind.LoadFolder: return settings is LoadFolderSettings;
+                case PipelineStepKind.GroupRows: return settings is GroupRowsSettings;
+                case PipelineStepKind.Summarize: return settings is SummarizeSettings;
+                case PipelineStepKind.Chart: return settings is ChartSettings;
                 default: return settings is SaveStepSettings;
             }
         }
@@ -884,6 +910,18 @@ namespace OfficeWorkAssistant.Features.Pipeline
             var pdfSave = s as SavePdfSettings;
             if (pdfSave != null)
                 return Path.GetFileName(pdfSave.Path);
+            var folder = s as LoadFolderSettings;
+            if (folder != null)
+                return LoadFolderWork.Summary(folder);
+            var group = s as GroupRowsSettings;
+            if (group != null)
+                return GroupRowsWork.Summary(group);
+            var summary = s as SummarizeSettings;
+            if (summary != null)
+                return SummarizeWork.Summary(summary);
+            var chart = s as ChartSettings;
+            if (chart != null)
+                return ChartWork.Summary(chart);
             var textSave = s as SaveTextSettings;
             if (textSave != null)
                 return SaveTextWork.FormatLabel(textSave.Format) + " -> " +
@@ -1086,6 +1124,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                             targets.Add(path, others);
                         }
                         var currentExcel = node.Settings as SaveStepSettings;
+                        if (currentExcel != null && currentExcel.Mode != SaveStepMode.UpdateSheet)
+                            SheetsWritten(node, cache, path); // throws when a chart sheet repeats the data sheet
                         foreach (var other in others)
                         {
                             var otherExcel = other.Settings as SaveStepSettings;
@@ -1101,9 +1141,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
                                         ": one replaces the workbook that the other updates in place.");
                                 continue;
                             }
-                            if (string.Equals(currentExcel.SheetName.Trim(), otherExcel.SheetName.Trim(), StringComparison.OrdinalIgnoreCase))
-                                throw new InvalidOperationException("This step and '" + other.Title + "' both write sheet '" +
-                                    currentExcel.SheetName.Trim() + "' in " + path + ".");
+                            var otherSheets = SheetsWritten(other, cache, path);
+                            foreach (var name in SheetsWritten(node, cache, path))
+                            {
+                                if (otherSheets.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+                                    throw new InvalidOperationException("This step and '" + other.Title + "' both write sheet '" +
+                                        name + "' in " + path + ".");
+                            }
                         }
                         others.Add(node);
                     }
@@ -1143,12 +1187,14 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     var existing = new HashSet<string>(ExcelFile.Load(target.Key, null, 1).Sheets, StringComparer.OrdinalIgnoreCase);
                     foreach (var node in sheetSteps)
                     {
-                        var name = ((SaveStepSettings)node.Settings).SheetName.Trim();
-                        if (!existing.Contains(name))
-                            continue;
-                        result.FailedNodeId = node.Id;
-                        result.Error = "The workbook already has a sheet named '" + name + "': " + target.Key;
-                        return false;
+                        foreach (var name in SheetsWritten(node, cache, target.Key))
+                        {
+                            if (!existing.Contains(name))
+                                continue;
+                            result.FailedNodeId = node.Id;
+                            result.Error = "The workbook already has a sheet named '" + name + "': " + target.Key;
+                            return false;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -1159,6 +1205,28 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 }
             }
             return true;
+        }
+
+        // The sheets an Excel Save step writes into path: its own, then the sheets of charts that sit apart.
+        static List<string> SheetsWritten(PipelineNode node, IDictionary<string, DataTable> cache, string path)
+        {
+            var names = new List<string> { ((SaveStepSettings)node.Settings).SheetName.Trim() };
+            DataTable table;
+            if (cache == null || !cache.TryGetValue(node.Id, out table))
+                return names;
+            foreach (var item in ResultItems(table))
+            {
+                if (!string.Equals(item.TargetPath ?? SaveTargetPath(node), path, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (var name in SheetChartWriter.ChartSheets(ExcelFile.GetCharts(item.Table), names[0]))
+                {
+                    if (string.Equals(name, names[0], StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("A chart's own sheet is named '" + name + "' like the data sheet. Pick another name in the Chart step.");
+                    if (!names.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+                        names.Add(name);
+                }
+            }
+            return names;
         }
 
         static bool IsNewSheet(PipelineNode node)
@@ -1415,7 +1483,16 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     var input = first;
                     return FormatSheetWork.Run(input, FormatSheetToLetters((FormatSheetSettings)node.Settings, input, true));
                 }
+                case PipelineStepKind.GroupRows:
+                    return GroupRowsWork.Run(first, GroupRowsToLetters((GroupRowsSettings)node.Settings, first, true));
+                case PipelineStepKind.Summarize:
+                    return SummarizeWork.Run(first, SummarizeToLetters((SummarizeSettings)node.Settings, first, true));
+                case PipelineStepKind.Chart:
+                    return ChartWork.Run(first, ChartToLetters((ChartSettings)node.Settings, first, true));
                 case PipelineStepKind.Save:
+                    if (IsUpdate(node) && ExcelFile.GetCharts(first).Count > 0)
+                        throw new InvalidOperationException("Charts are drawn in New file or New sheet mode. Updating the original sheet writes cell values only: " +
+                            "save to a new file or sheet, or remove the Chart step before this one.");
                     return IsUpdate(node) ? SheetUpdate.Plan(first) : first;
                 default:
                     throw new InvalidOperationException("This step kind cannot process an individual input: " + node.Kind);
@@ -1702,6 +1779,100 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 c.ColumnIsId = false;
                 return false;
             });
+            return s;
+        }
+
+        public static LoadFolderSettings LoadFolderToNames(LoadFolderSettings settings, DataTable input)
+        {
+            var s = Clone(settings);
+            if (input != null)
+                s.PathColumn = NameOf(input, s.PathColumn);
+            return s;
+        }
+
+        public static LoadFolderSettings LoadFolderToLetters(LoadFolderSettings settings, DataTable input, bool strict)
+        {
+            var s = Clone(settings);
+            if (input != null)
+                s.PathColumn = LetterOf(input, string.IsNullOrWhiteSpace(s.PathColumn) ? "Path" : s.PathColumn, strict) ?? s.PathColumn;
+            return s;
+        }
+
+        public static GroupRowsSettings GroupRowsToNames(GroupRowsSettings settings, DataTable input)
+        {
+            var s = Clone(settings);
+            Names(input, s.Keys);
+            foreach (var c in s.Columns)
+            {
+                if (!string.IsNullOrWhiteSpace(c.Column))
+                    c.Column = NameOf(input, c.Column);
+            }
+            return s;
+        }
+
+        // A column rule whose column is gone has nothing to combine, so it is dropped even when running.
+        public static GroupRowsSettings GroupRowsToLetters(GroupRowsSettings settings, DataTable input, bool strict)
+        {
+            var s = Clone(settings);
+            s.Keys = Letters(input, s.Keys, strict && !s.UseFormula);
+            s.Columns.RemoveAll(c =>
+            {
+                if (c == null)
+                    return true;
+                if (string.IsNullOrWhiteSpace(c.Column))
+                    return false;
+                var letter = LetterOf(input, c.Column, false);
+                if (letter == null)
+                    return true;
+                c.Column = letter;
+                return false;
+            });
+            return s;
+        }
+
+        public static SummarizeSettings SummarizeToNames(SummarizeSettings settings, DataTable input)
+        {
+            var s = Clone(settings);
+            s.GroupBy = string.IsNullOrWhiteSpace(s.GroupBy) ? "" : NameOf(input, s.GroupBy);
+            s.SplitBy = string.IsNullOrWhiteSpace(s.SplitBy) ? "" : NameOf(input, s.SplitBy);
+            foreach (var v in s.Values)
+            {
+                if (!string.IsNullOrWhiteSpace(v.Column))
+                    v.Column = NameOf(input, v.Column);
+            }
+            return s;
+        }
+
+        public static SummarizeSettings SummarizeToLetters(SummarizeSettings settings, DataTable input, bool strict)
+        {
+            var s = Clone(settings);
+            bool summary = s.Mode == SummarizeMode.Summary;
+            if (!s.UseGroupFormula && !string.IsNullOrWhiteSpace(s.GroupBy))
+                s.GroupBy = LetterOf(input, s.GroupBy, strict && summary) ?? s.GroupBy;
+            if (!string.IsNullOrWhiteSpace(s.SplitBy))
+                s.SplitBy = LetterOf(input, s.SplitBy, strict && summary) ?? s.SplitBy;
+            foreach (var v in s.Values)
+            {
+                if (v.Function != SummaryFunction.CountRows && !string.IsNullOrWhiteSpace(v.Column))
+                    v.Column = LetterOf(input, v.Column, strict && summary) ?? v.Column;
+            }
+            return s;
+        }
+
+        public static ChartSettings ChartToNames(ChartSettings settings, DataTable input)
+        {
+            var s = Clone(settings);
+            s.Category = string.IsNullOrWhiteSpace(s.Category) ? "" : NameOf(input, s.Category);
+            Names(input, s.Values);
+            return s;
+        }
+
+        public static ChartSettings ChartToLetters(ChartSettings settings, DataTable input, bool strict)
+        {
+            var s = Clone(settings);
+            if (!string.IsNullOrWhiteSpace(s.Category))
+                s.Category = LetterOf(input, s.Category, strict) ?? "";
+            s.Values = Letters(input, s.Values, strict);
             return s;
         }
 

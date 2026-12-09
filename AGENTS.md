@@ -43,11 +43,13 @@ Features/
     <Name>Page.xaml(.cs)    step editor (UserControl)
     <Name>Work.cs           pure logic, no WPF
   (ExcelProcessing, FillColumns, FilterSort, Templates, CleanText, SplitCombine, RemoveDuplicates,
-   ArrangeColumns, Append, Highlight, FormatSheet, FileOps, MergeDuplicates, FormulaGuide)
+   ArrangeColumns, Append, Highlight, FormatSheet, FileOps, MergeDuplicates, FormulaGuide,
+   LoadFolder, GroupRows, Summarize, Chart)
 Excel/                   -> namespace OfficeWorkAssistant.Excel        (shared .xlsx read/write, grid headers, column
                             letters and RowLookup, RowMatcher (row matching across sheets, used by Fill columns and Highlight),
                             MatchBuilderWindow + MatchLinks (the visual match builder; links <-> match formula),
-                            SheetStyle/CellStyle, CellStylePicker control)
+                            SheetStyle/CellStyle, CellStylePicker control, Aggregate (shared sum/count/join rules),
+                            SheetChart + SheetChartWriter (charts Save draws with the Open XML SDK))
 Expressions/             -> namespace OfficeWorkAssistant.Expressions  (shared formula engine; FormulaIndex speeds up `==` lookups for
                             RowMatcher, Find files and Merge folders without changing results)
 ```
@@ -85,6 +87,8 @@ Rules:
 - `PipelinePage.RunAll_Click` confirms the replaced files and each action's item count before running.
 - Ports are fixed per kind (`Ports`), except Append: `InputPorts` gives it `In1..In(n+1)`, one per link plus a free one. `CompactPorts` renumbers its links after one is removed, and the page rebuilds its box (`RebuildView`).
 - Styling travels on the table: `ExcelFile.WithStyle` returns a copy carrying a `SheetStyle` in `ExtendedProperties`, and `ExcelFile.Save` writes it. Never change a cached table or a `SheetStyle` already on a table; copy first. `PipelineWork.RunStep` clears the style from the result of every step except `IsStyleKind` steps and Save, because other steps may move rows. Formula conditions resolve names with `RowLookup` (letters, then headers, then built-ins, plus `$Value`).
+- Charts travel on the table like styles: `ExcelFile.WithChart` returns a copy with one more `SheetChart` (column positions), and `ExcelFile.Save` draws them after ClosedXML writes the workbook. `OutputItem` clears charts with the style for every step except `IsStyleKind` steps (Chart is one) and Save. Save in Update mode refuses a table with charts.
+- Load folder (`LoadFolder`) yields a batch whose size is only known when it runs, so it never maps outputs (`MapsOutputs`), and a link from a step with a single output key carries all of that step's results (`LinkedItems`).
 - File step results are plain tables: lists have `Key`/`Value` columns, and file lists have `Type, Name, Path, Folder, Relative, Size, Modified`. File and folder items each have their own formulas (filters, match, subfolder, name).
 - Load file names columns from sheet column A and tracks where data came from (`Excel/SheetOrigin.cs`): each `DataRow` has its sheet row and each `DataColumn` its sheet column per source sheet. A blank or missing header gets its column letter as a made-up name (`ExcelFile.IsGeneratedHeader`); `RealHeader` is blank for those, and Save writes them as blank cells. A step that keeps or reorders rows must call `SheetOrigin.CopyRow` (or `CopyRows` after `Copy()`) for each result row, and `CopyColumn` when it renames a column; `PipelineWork.RunStep` passes column origins on by header for everything else. Save file's `UpdateSheet` mode plans in `RunNode` (`SheetUpdate.Plan`) and writes only changed cells with the Open XML SDK (`SheetPatch`) in `WriteSaves`, after new files and before new sheets.
 - Run mode lives in `Features/Pipeline` too (`RunnerPage` + `RunnerWork`). `PipelineStepEditor` shares the feature editors and column conversions with Builder mode. A pipeline with no Save file, Save text / JSON, File action or Merge folders step has nothing to run, so Run mode says so.

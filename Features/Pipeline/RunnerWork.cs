@@ -13,6 +13,7 @@ using OfficeWorkAssistant.Features.CleanText;
 using OfficeWorkAssistant.Features.ExcelProcessing;
 using OfficeWorkAssistant.Features.FileOps;
 using OfficeWorkAssistant.Features.FilterSort;
+using OfficeWorkAssistant.Features.LoadFolder;
 using OfficeWorkAssistant.Features.MergeDuplicates;
 using OfficeWorkAssistant.Features.RemoveDuplicates;
 using OfficeWorkAssistant.Features.SaveText;
@@ -223,6 +224,18 @@ namespace OfficeWorkAssistant.Features.Pipeline
                         found.Add(new RunnerInput(node.Id, node.Title, RunnerInputKind.ExcelFile,
                             "The Excel file to read", step + " - reads one sheet of it",
                             () => load.Path, v => load.Path = v, null, () => load.Sheet, v => load.Sheet = v));
+                        break;
+                    }
+                    case PipelineStepKind.LoadFolder:
+                    {
+                        var folder = node.Settings as LoadFolderSettings;
+                        // With a connected list of paths there is no folder to ask for.
+                        if (folder == null || PipelineWork.InputLink(def, node.Id, PipelineWork.PortIn) != null)
+                            break;
+                        found.Add(new RunnerInput(node.Id, node.Title, RunnerInputKind.Folder,
+                            "The folder with the Excel files", step + " - reads every " + folder.Pattern + " file" +
+                                (folder.IncludeSubfolders ? " there and in its subfolders" : " in it"),
+                            () => folder.Folder, v => folder.Folder = v));
                         break;
                     }
                     case PipelineStepKind.LoadPdf:
@@ -624,6 +637,19 @@ namespace OfficeWorkAssistant.Features.Pipeline
             {
                 case PipelineStepKind.Load:
                     return "Reads one sheet of an Excel file.";
+                case PipelineStepKind.LoadFolder:
+                {
+                    var folder = s as LoadFolderSettings;
+                    return folder != null && folder.Output == LoadFolderOutput.PerFile
+                        ? "Reads the Excel files of a folder; each file goes through the next steps on its own."
+                        : "Reads the Excel files of a folder and stacks their rows into one table.";
+                }
+                case PipelineStepKind.GroupRows:
+                    return "Combines rows that share a key into one row.";
+                case PipelineStepKind.Summarize:
+                    return "Works out totals per group.";
+                case PipelineStepKind.Chart:
+                    return "Adds a chart that the Excel output draws.";
                 case PipelineStepKind.Save:
                 {
                     var save = s as SaveStepSettings;
@@ -766,6 +792,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             switch (node.Kind)
             {
                 case PipelineStepKind.LoadPdf:
+                case PipelineStepKind.LoadFolder:
                     return node.Settings != null && PipelineWork.InputLink(def, node.Id, PipelineWork.PortIn) == null;
                 case PipelineStepKind.Load:
                 case PipelineStepKind.ListFolder:

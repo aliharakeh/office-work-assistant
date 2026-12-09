@@ -108,6 +108,74 @@ namespace OfficeWorkAssistant.Excel
             }
         }
 
+        // Several sheets of one workbook, opened once: every sheet (allSheets), the named one, or the first.
+        // A named sheet the workbook lacks is an error.
+        public static List<ExcelLoadResult> LoadSheets(string path, string sheetName, bool allSheets, int maxRows, int headerRow, bool nameBlankHeaders)
+        {
+            if (headerRow < 0)
+                throw new InvalidOperationException("The header row cannot be below 0.");
+            IXLWorkbook wb;
+            FileStream stream;
+            try
+            {
+                stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                try
+                {
+                    wb = new XLWorkbook(stream);
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
+                }
+            }
+            catch (Exception ex)
+            {
+                throw new IOException("Could not read \"" + Path.GetFileName(path) + "\". " +
+                    "Make sure it is a valid .xlsx file (a .xls renamed to .xlsx will not open). " + ex.Message, ex);
+            }
+            using (stream)
+            using (wb)
+            {
+                if (wb.Worksheets.Count == 0)
+                    throw new InvalidOperationException("\"" + Path.GetFileName(path) + "\" has no sheets.");
+                var sheets = new List<string>();
+                foreach (var w in wb.Worksheets)
+                    sheets.Add(w.Name);
+                var wanted = new List<IXLWorksheet>();
+                if (allSheets)
+                {
+                    foreach (var w in wb.Worksheets)
+                        wanted.Add(w);
+                }
+                else if (string.IsNullOrEmpty(sheetName))
+                    wanted.Add(wb.Worksheet(1));
+                else
+                {
+                    IXLWorksheet found;
+                    if (!wb.Worksheets.TryGetWorksheet(sheetName, out found))
+                        throw new InvalidOperationException("\"" + Path.GetFileName(path) + "\" has no sheet named \"" + sheetName + "\".");
+                    wanted.Add(found);
+                }
+                var results = new List<ExcelLoadResult>();
+                foreach (var ws in wanted)
+                {
+                    int total;
+                    var source = new SheetSource(Path.GetFullPath(path), ws.Name, headerRow);
+                    var table = ToTable(ws, maxRows, source, nameBlankHeaders, out total);
+                    results.Add(new ExcelLoadResult
+                    {
+                        Table = table,
+                        Sheets = sheets.ToArray(),
+                        Sheet = ws.Name,
+                        TotalRows = total,
+                        Truncated = maxRows > 0 && total > table.Rows.Count
+                    });
+                }
+                return results;
+            }
+        }
+
         // Writes the table to a brand-new workbook with one sheet.
         public static void Save(DataTable table, string path)
         {
@@ -127,8 +195,10 @@ namespace OfficeWorkAssistant.Excel
                 using (var wb = new XLWorkbook())
                 {
                     WriteSheet(wb.Worksheets.Add(sheetName.Trim()), table);
+                    AddChartSheets(wb, table, sheetName.Trim(), path);
                     wb.SaveAs(path);
                 }
+                WriteCharts(path, sheetName.Trim(), table);
                 return;
             }
 
@@ -160,8 +230,10 @@ namespace OfficeWorkAssistant.Excel
                                 "\" already has a sheet named \"" + w.Name + "\". Pick another sheet name.");
                     }
                     WriteSheet(book.Worksheets.Add(sheetName.Trim()), table);
+                    AddChartSheets(book, table, sheetName.Trim(), path);
                     book.SaveAs(temp);
                 }
+                WriteCharts(temp, sheetName.Trim(), table);
                 File.Replace(temp, path, null);
             }
             catch (IOException ex)
@@ -331,6 +403,60 @@ namespace OfficeWorkAssistant.Excel
         {
             if (table != null && table.ExtendedProperties.ContainsKey(StyleKey))
                 table.ExtendedProperties.Remove(StyleKey);
+        }
+
+        // ---------- charts from the Chart step ----------
+
+        const string ChartsKey = "OfficeWorkAssistant.Charts";
+
+        // The charts Save adds with this table, oldest first; empty when there are none.
+        public static IList<SheetChart> GetCharts(DataTable table)
+        {
+            var charts = table == null ? null : table.ExtendedProperties[ChartsKey] as List<SheetChart>;
+            return charts == null ? new SheetChart[0] : (IList<SheetChart>)charts.AsReadOnly();
+        }
+
+        // A copy of the table with one more chart. The input and its chart list stay as they are.
+        public static DataTable WithChart(DataTable table, SheetChart chart)
+        {
+            var copy = table.Copy();
+            SheetOrigin.CopyRows(table, copy);
+            var charts = new List<SheetChart>();
+            foreach (var c in GetCharts(table))
+                charts.Add(c);
+            charts.Add(chart.Copy());
+            copy.ExtendedProperties[ChartsKey] = charts;
+            return copy;
+        }
+
+        // For a step's own new result: columns may have moved, so the charts' columns no longer fit.
+        public static void ClearCharts(DataTable table)
+        {
+            if (table != null && table.ExtendedProperties.ContainsKey(ChartsKey))
+                table.ExtendedProperties.Remove(ChartsKey);
+        }
+
+        // Empty sheets for the charts that go on a sheet of their own.
+        static void AddChartSheets(XLWorkbook book, DataTable table, string dataSheet, string path)
+        {
+            foreach (var name in SheetChartWriter.ChartSheets(GetCharts(table), dataSheet))
+            {
+                string error = CheckSheetName(name);
+                if (error != null)
+                    throw new InvalidOperationException("Chart sheet \"" + name + "\": " + error);
+                IXLWorksheet existing;
+                if (book.Worksheets.TryGetWorksheet(name, out existing))
+                    throw new InvalidOperationException("\"" + Path.GetFileName(path) + "\" already has a sheet named \"" + existing.Name +
+                        "\". Pick another sheet name for the chart.");
+                book.Worksheets.Add(name);
+            }
+        }
+
+        static void WriteCharts(string path, string dataSheet, DataTable table)
+        {
+            var charts = GetCharts(table);
+            if (charts.Count > 0)
+                SheetChartWriter.Write(path, dataSheet, table, HasRealHeader(table) ? 1 : 0, charts);
         }
 
         // Bottom layer first, so each later one only changes what it sets.

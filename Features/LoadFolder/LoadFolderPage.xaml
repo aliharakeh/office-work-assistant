@@ -1,0 +1,56 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="OfficeWorkAssistant.Features.LoadFolder.LoadFolderPage" Background="White">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/OfficeWorkAssistant;component/Excel/EditorStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel Margin="0,4,0,0">
+        <TextBlock x:Name="InputInfo" Foreground="#777" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap" />
+        <GroupBox Header="Files">
+            <StackPanel Margin="6">
+                <StackPanel x:Name="FolderPanel">
+                    <TextBlock Text="Folder" Margin="0,0,0,2" />
+                    <TextBox x:Name="FolderBox" Margin="0,0,0,4" HorizontalAlignment="Stretch" />
+                    <Button Content="Browse..." Width="88" Click="Browse_Click" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                    <TextBlock Text="File names" Margin="0,0,0,2" />
+                    <TextBox x:Name="PatternBox" Margin="0,0,0,4" HorizontalAlignment="Stretch" ToolTip="One or more patterns separated by ; such as *.xlsx;*.xlsm or Sales*.xlsx" />
+                    <CheckBox x:Name="SubfoldersBox" Content="Include subfolders" Margin="0,2,0,2" />
+                </StackPanel>
+                <StackPanel x:Name="PathPanel" Visibility="Collapsed">
+                    <TextBlock Text="Column with the file paths" Margin="0,0,0,2" />
+                    <ComboBox x:Name="PathColumnBox" Margin="0,0,0,4" HorizontalAlignment="Stretch" />
+                </StackPanel>
+            </StackPanel>
+        </GroupBox>
+        <GroupBox Header="Read from each file" Margin="0,8,0,0">
+            <StackPanel Margin="6">
+                <RadioButton x:Name="FirstSheetBox" Content="The first sheet" Margin="0,0,0,2" Checked="Sheets_Changed" />
+                <RadioButton x:Name="NamedSheetBox" Content="The sheet named" Margin="0,0,0,2" Checked="Sheets_Changed" />
+                <TextBox x:Name="SheetBox" Margin="18,0,0,4" HorizontalAlignment="Stretch" />
+                <RadioButton x:Name="AllSheetsBox" Content="Every sheet" Margin="0,0,0,6" Checked="Sheets_Changed" />
+                <TextBlock Text="Header row (0 = no header row)" Margin="0,0,0,2" />
+                <TextBox x:Name="HeaderRowBox" Width="72" HorizontalAlignment="Left" Margin="0,0,0,4" />
+                <CheckBox x:Name="NameBlankBox" Content="Name blank header cells by column letter" Margin="0,2,0,2" />
+                <CheckBox x:Name="SkipFailedBox" Content="Skip files that cannot be read or lack the sheet" Margin="0,2,0,2" />
+            </StackPanel>
+        </GroupBox>
+        <GroupBox Header="Result" Margin="0,8,0,0">
+            <StackPanel Margin="6">
+                <RadioButton x:Name="StackedBox" Content="One table with the rows of every file" Margin="0,0,0,2" Checked="Output_Changed" />
+                <RadioButton x:Name="PerFileBox" Content="One result per file (each runs through the next steps)" Margin="0,0,0,6" Checked="Output_Changed" />
+                <StackPanel x:Name="StackPanelOptions">
+                    <TextBlock Text="Column with the file name" Margin="0,0,0,2" />
+                    <TextBox x:Name="SourceBox" Margin="0,0,0,4" HorizontalAlignment="Stretch" ToolTip="Header of a first column with the name of the file each row came from. Blank = none." />
+                    <CheckBox x:Name="CommonOnlyBox" Content="Keep only columns every file has" Margin="0,2,0,2" />
+                    <TextBlock Foreground="#666" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                        Text="Columns are matched by header, ignoring case and spaces. A column only some files have is blank for the rest." />
+                </StackPanel>
+            </StackPanel>
+        </GroupBox>
+        <Button Content="Apply to step" Width="120" HorizontalAlignment="Left" Margin="0,8,0,6" Click="Apply_Click" />
+        <TextBlock x:Name="Status" Foreground="#777" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+        <ListBox x:Name="FileList" MaxHeight="180" BorderBrush="#DDD" />
+    </StackPanel>
+</UserControl>
