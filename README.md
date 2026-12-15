@@ -1,10 +1,10 @@
 # Office Work Assistant
 
-A WPF desktop app for Windows 7 SP1 and later, built on .NET Framework 4.8. It has two modes: **Builder**, where you chain steps (load Excel files, filter, compare, fill, find files, copy, move, delete) into a pipeline and save it, and **Run**, where someone else picks that saved pipeline, points it at this month's files and runs it. Everything runs locally. Run preview never changes anything on disk, and file changes happen only when you click Run and save files and confirm.
+A WPF desktop app for Windows 7 SP1 and later, built on .NET Framework 4.8. It has three modes: **Builder**, where you chain steps (load Excel files, filter, compare, fill, find files, copy, move, delete) into a pipeline and save it, and **Run**, where someone else picks that saved pipeline, points it at this month's files and runs it, and **Scan**, which scans pages from a connected scanner into one PDF. Everything runs locally. Run preview never changes anything on disk, and file changes happen only when you click Run and save files and confirm.
 
-## Two modes
+## Modes
 
-A switch at the top of the window moves between them: **Builder** to make pipelines, **Run** to run one. The app opens in Run mode, ready for the person who just needs this month's result.
+A switch at the top of the window moves between them: **Builder** to make pipelines, **Run** to run one, **Scan** to scan paper to a PDF. The app opens in Run mode, ready for the person who just needs this month's result.
 
 ### Builder mode
 
@@ -237,6 +237,12 @@ Functions: `TODAY()`, `NOW()`, `DATE()`, `YEAR()`, `MONTH()`, `DAY()`, `WEEKDAY(
 
 Date variables: `$Today`, `$Yesterday`, `$Tomorrow`, `$WeekAgo`, `$WeekLater`, `$MonthAgo`, `$MonthLater`, `$StartOfWeek`, `$EndOfWeek`, `$StartOfMonth`, `$EndOfMonth`, `$StartOfYear`, `$EndOfYear`, `$CurrentYear`, `$CurrentMonth`, `$CurrentDay`, `$Now`, plus the start and end of next and previous week and month.
 
+### Scan mode
+
+Scan mode drives a scanner through Windows Image Acquisition (WIA), which is part of Windows 7 and later, so any scanner or multifunction printer whose Windows driver supports WIA works without extra software. Pick the scanner (Refresh looks again) and where the paper comes from: the flatbed glass, one page per scan, or the document feeder, every page in the tray. Settings are color, grayscale or black and white, the resolution (100 to 600 DPI), the page size (A4 by default; also whole scanner area, Letter, Legal, A5), brightness and contrast. The scanner may refuse a setting it does not support; the status line then says what it used instead. The choices are remembered in `Documents\Office Work Assistant\scan-settings.xml`.
+
+Each **Scan** adds its pages after the ones already scanned. **Start automatic scanning** scans, waits the chosen number of seconds, scans again, and so on until you press Stop or the scanner reports an error. While it runs, a dashed tile after the last page shows the next page: a ring counts down the seconds with the number in the middle, then it says Scanning while the scanner works. Click the tile to scan right away instead of waiting. Scanned pages show as previews in the pages area. Double-click a page, press Enter, or use the full-size button on it to open it in a window where you can zoom (Fit, 100 %, + / -, Ctrl+wheel), go to the previous or next page (arrow keys, or the wheel when fitted), turn it or delete it. Pointing at a page shows three buttons on it: full size, turn right, and delete. Drag pages (one, or several selected with Ctrl or Shift) to reorder them; a blue line shows where they will land. Right-click for View full size, Turn right / left, Move to start / earlier / later / to end, Delete and Select all. The toolbar above the pages and the keys Delete, Ctrl+Left / Right and Ctrl+Home / End do the same. **Undo delete** in the status bar puts the last deleted pages back. **Add image file...**, or dropping picture files from Explorer onto the pages, adds pictures or multi-page TIFFs as pages. **Clear all** starts over. **Save PDF...** writes every page, in order, into one PDF, each page at the paper size it was scanned at; the pages stay until Clear all, so you can save again. Until then the pages wait as images in a temporary folder that is deleted when the app closes; closing with unsaved pages asks first.
+
 Each step editor has a Variables button that lists every variable with the value it has right now.
 
 ## Requirements
@@ -308,8 +314,9 @@ powershell -NoProfile -File Tests\RunPdfTests.ps1 -Platform x64
 ## Project layout
 
 ```
-Views/             MainWindow: a Frame that shows the pipeline page; step editors live in its right-hand Step panel.
+Views/             MainWindow: the Builder / Run / Scan switch over a Frame that shows the page of that mode.
 Features/Pipeline/ The main page (Builder mode): canvas, saved pipelines, running. Also Run mode: RunnerPage.xaml (the page the user sees) and RunnerWork.cs (its logic).
+Features/Scan/     Scan mode: ScanPage.xaml (the page) and ScanWork.cs (WIA scanning, settings, writing the PDF). Not a pipeline step.
 Features/<Name>/   One step per folder: <Name>Page.xaml (the step editor, a UserControl shown in the Step panel) plus <Name>Work.cs (logic, no WPF).
 Excel/             Shared .xlsx reading and writing, cell styles (SheetStyle) and the style picker, column letters, RowMatcher (row matching across sheets for Fill columns and Highlight), Aggregate (sum, count, join... for Group rows and Summarize) and SheetChart (the charts Save draws).
 Expressions/       Shared formula engine and the Variables help window.

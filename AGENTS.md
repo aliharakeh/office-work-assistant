@@ -27,14 +27,14 @@ bin\Release\OfficeWorkAssistant.exe
 
 ## Architecture
 
-The app has two modes over one code base: Builder mode (the pipeline canvas — every tool is a pipeline step, there is no Home page and no stand-alone tool page) and Run mode (a saved pipeline with only the file and folder choices a run needs). Run mode is not a second engine: it loads a pipeline, fills in paths, and runs it through `PipelineWork`.
+The app has three modes over one code base: Builder mode (the pipeline canvas — every tool is a pipeline step, there is no Home page and no stand-alone tool page) and Run mode (a saved pipeline with only the file and folder choices a run needs). Run mode is not a second engine: it loads a pipeline, fills in paths, and runs it through `PipelineWork`. Scan mode (`Features/Scan`: `ScanPage` + `ScanWork`) is separate from pipelines: it scans pages through WIA 2.0 (late-bound COM on an STA thread; part of Windows 7) and saves them as one PDF with PDFsharp.
 
 Feature-folder layout (classic `.csproj`, no SDK globbing — every file needs an explicit entry):
 
 ```
 App.xaml / App.xaml.cs
 Views/
-  MainWindow.xaml(.cs)   -> namespace OfficeWorkAssistant.Views   (Builder / Run switch over a Frame showing one page)
+  MainWindow.xaml(.cs)   -> namespace OfficeWorkAssistant.Views   (Builder / Run / Scan switch over a Frame showing one page)
 Features/
   Pipeline/              -> Builder mode: the main page, canvas, saved pipelines (PipelineStore), running (PipelineWork);
                             Run mode: RunnerPage.xaml(.cs) (the saved pipelines as user-friendly items),
@@ -54,7 +54,7 @@ Expressions/             -> namespace OfficeWorkAssistant.Expressions  (shared f
                             RowMatcher, Find files and Merge folders without changing results)
 ```
 
-- `MainWindow` has a Builder / Run mode switch and shows `PipelinePage` or `RunnerPage` in its `Frame`; it asks the pipeline page (`CanClose`) before closing. Step editors are `UserControl`s hosted in the pipeline page's right-hand sidebar (`PipelinePage.Steps.cs`): one tab per branch (a last step plus every step feeding it), one section per step, all editors visible at once; only the Formula guide is navigated to, and goes back with `NavigationService.GoBack()`.
+- `MainWindow` has a Builder / Run / Scan mode switch and shows `PipelinePage`, `RunnerPage` or `ScanPage` in its `Frame`; it asks the pipeline page and the scan page (`CanClose`) before closing. Step editors are `UserControl`s hosted in the pipeline page's right-hand sidebar (`PipelinePage.Steps.cs`): one tab per branch (a last step plus every step feeding it), one section per step, all editors visible at once; only the Formula guide is navigated to, and goes back with `NavigationService.GoBack()`.
 - `Features/<Name>/` holds one self-contained step: the editor control plus `<Name>Work.cs`. `FileOps` holds several file steps (List / set / map, List folder, Find files, File action), and `SplitCombine` holds Split column and Combine columns. `FormulaGuide` is a help page, not a step.
 - Data passes as `DataTable` with `object` columns; the real header is `DataColumn.Caption` (use `ExcelFile.Header` / `ExcelFile.FindColumn` / `ExcelFile.AddColumn`).
 - Namespaces must match folders: `OfficeWorkAssistant.Views`, `OfficeWorkAssistant.Features.<Name>`. XAML `x:Class` must match the code-behind namespace.

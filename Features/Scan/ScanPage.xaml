@@ -1,0 +1,288 @@
+<Page x:Class="OfficeWorkAssistant.Features.Scan.ScanPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Title="Scan to PDF"
+      Background="#F4F6F8">
+    <Page.Resources>
+        <Style x:Key="BarButton" TargetType="Button">
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="MinHeight" Value="28" />
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+            <Setter Property="Background" Value="#1E88E5" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="#1565C0" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style x:Key="SideHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#607D8B" />
+            <Setter Property="Margin" Value="0,10,0,4" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#455A64" />
+            <Setter Property="Margin" Value="0,6,0,2" />
+        </Style>
+        <Style x:Key="SmallButton" TargetType="Button">
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+        </Style>
+    </Page.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="White" BorderBrush="#DDE3E8" BorderThickness="0,0,0,1" Padding="12,8">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ScanButton" Content="Scan" Style="{StaticResource PrimaryButton}" MinWidth="90"
+                            Click="Scan_Click" ToolTip="Scan now and add the pages after the ones already scanned." />
+                    <Button x:Name="ClearButton" Content="Clear all" Style="{StaticResource BarButton}"
+                            Click="Clear_Click" ToolTip="Remove every scanned page and start again." />
+                    <Button x:Name="SavePdfButton" Content="Save PDF..." Style="{StaticResource PrimaryButton}"
+                            Click="SavePdf_Click" ToolTip="Put every scanned page, in this order, into one PDF file." />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="Scan to PDF" FontSize="16" FontWeight="SemiBold" Foreground="#37474F" />
+                    <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#9E9E9E" Margin="0,2,12,0"
+                               Text="Each Scan adds pages after the ones already scanned. Reorder, turn or remove pages, then save them all as one PDF." />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#DDE3E8" BorderThickness="0,1,0,0" Padding="12,4">
+            <DockPanel>
+                <Button x:Name="OpenPdfButton" DockPanel.Dock="Right" Content="Open saved PDF" Padding="8,1"
+                        Visibility="Collapsed" Click="OpenPdf_Click" />
+                <Button x:Name="UndoButton" DockPanel.Dock="Right" Content="Undo delete" Padding="8,1" Margin="0,0,6,0"
+                        Visibility="Collapsed" Click="Undo_Click" ToolTip="Put the pages you just deleted back where they were." />
+                <TextBlock x:Name="Status" Foreground="#555" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Text="Choose a scanner and press Scan." />
+            </DockPanel>
+        </Border>
+
+        <Grid Margin="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280" MinWidth="240" />
+                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="*" MinWidth="380" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Scanner and its options. -->
+            <Border Background="White" BorderBrush="#DDE3E8" BorderThickness="1" CornerRadius="4" Padding="10,2,10,10">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="Options">
+                        <TextBlock Text="SCANNER" Style="{StaticResource SideHeader}" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Refresh" Style="{StaticResource SmallButton}" Margin="4,0,0,0"
+                                    Click="Refresh_Click" ToolTip="Look for connected scanners again." />
+                            <ComboBox x:Name="Scanners" SelectionChanged="Option_Changed" />
+                        </DockPanel>
+
+                        <TextBlock Text="Paper from" Style="{StaticResource FieldLabel}" />
+                        <ComboBox x:Name="SourceBox" SelectionChanged="Option_Changed">
+                            <ComboBoxItem Content="Flatbed (glass) - one page per scan" />
+                            <ComboBoxItem Content="Document feeder - every page in the tray" />
+                        </ComboBox>
+
+                        <TextBlock Text="SCAN SETTINGS" Style="{StaticResource SideHeader}" Margin="0,14,0,4" />
+                        <TextBlock Text="Color" Style="{StaticResource FieldLabel}" />
+                        <ComboBox x:Name="ColorBox" SelectionChanged="Option_Changed">
+                            <ComboBoxItem Content="Color" />
+                            <ComboBoxItem Content="Grayscale" />
+                            <ComboBoxItem Content="Black and white (text)" />
+                        </ComboBox>
+
+                        <TextBlock Text="Resolution (DPI)" Style="{StaticResource FieldLabel}" />
+                        <ComboBox x:Name="DpiBox" SelectionChanged="Option_Changed">
+                            <ComboBoxItem Content="100 - draft, smallest file" Tag="100" />
+                            <ComboBoxItem Content="150 - screen" Tag="150" />
+                            <ComboBoxItem Content="200 - documents" Tag="200" />
+                            <ComboBoxItem Content="300 - print quality" Tag="300" />
+                            <ComboBoxItem Content="600 - fine detail, large file" Tag="600" />
+                        </ComboBox>
+
+                        <TextBlock Text="Page size" Style="{StaticResource FieldLabel}" />
+                        <ComboBox x:Name="PaperBox" SelectionChanged="Option_Changed">
+                            <ComboBoxItem Content="Whole scanner area" />
+                            <ComboBoxItem Content="A4 (210 x 297 mm)" />
+                            <ComboBoxItem Content="Letter (8.5 x 11 in)" />
+                            <ComboBoxItem Content="Legal (8.5 x 14 in)" />
+                            <ComboBoxItem Content="A5 (148 x 210 mm)" />
+                        </ComboBox>
+
+                        <DockPanel Margin="0,6,0,0">
+                            <TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right" Foreground="#607D8B" Text="0" />
+                            <TextBlock Text="Brightness" Foreground="#455A64" />
+                        </DockPanel>
+                        <Slider x:Name="BrightnessSlider" Minimum="-100" Maximum="100" TickFrequency="10"
+                                IsSnapToTickEnabled="True" ValueChanged="Slider_Changed" />
+                        <DockPanel Margin="0,6,0,0">
+                            <TextBlock x:Name="ContrastValue" DockPanel.Dock="Right" Foreground="#607D8B" Text="0" />
+                            <TextBlock Text="Contrast" Foreground="#455A64" />
+                        </DockPanel>
+                        <Slider x:Name="ContrastSlider" Minimum="-100" Maximum="100" TickFrequency="10"
+                                IsSnapToTickEnabled="True" ValueChanged="Slider_Changed" />
+
+                        <TextBlock Text="AUTOMATIC SCANNING" Style="{StaticResource SideHeader}" Margin="0,14,0,4" />
+                        <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#9E9E9E"
+                                   Text="Scans by itself again and again, waiting this long after each scan so you can put the next page on the glass." />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="Every" VerticalAlignment="Center" Foreground="#455A64" />
+                            <TextBox x:Name="SecondsBox" Width="48" Margin="6,0" TextAlignment="Right" VerticalContentAlignment="Center"
+                                     LostFocus="Seconds_LostFocus" />
+                            <TextBlock Text="seconds" VerticalAlignment="Center" Foreground="#455A64" />
+                        </StackPanel>
+                        <Button x:Name="AutoButton" Content="Start automatic scanning" Margin="0,8,0,0" Padding="8,4"
+                                Click="Auto_Click" />
+                        <TextBlock x:Name="AutoStatus" Margin="0,6,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#E65100" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" />
+
+            <!-- The pages scanned so far, in PDF order. Double-click one to see it full size. -->
+            <Border Grid.Column="2" Background="White" BorderBrush="#DDE3E8" BorderThickness="1" CornerRadius="4" Padding="8">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Add image file..." Style="{StaticResource SmallButton}" Click="AddImage_Click"
+                                    ToolTip="Add a picture (JPEG, PNG, TIFF, BMP) as a page, for example a photo of a document." />
+                            <Button x:Name="LeftButton" Content="Move earlier" Style="{StaticResource SmallButton}" Click="MoveEarlier_Click"
+                                    ToolTip="Move the selected pages one place earlier (Ctrl+Left)." />
+                            <Button x:Name="RightButton" Content="Move later" Style="{StaticResource SmallButton}" Click="MoveLater_Click"
+                                    ToolTip="Move the selected pages one place later (Ctrl+Right)." />
+                            <Button x:Name="RotateButton" Content="Turn right" Style="{StaticResource SmallButton}" Click="Rotate_Click"
+                                    ToolTip="Turn the selected pages a quarter turn clockwise." />
+                            <Button x:Name="RemoveButton" Content="Remove" Style="{StaticResource SmallButton}" Margin="0" Click="Remove_Click"
+                                    ToolTip="Remove the selected pages (Delete)." />
+                        </WrapPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="PagesHeader" Text="SCANNED PAGES" FontSize="11" FontWeight="SemiBold" Foreground="#607D8B" />
+                            <TextBlock FontSize="10" Foreground="#9E9E9E" TextWrapping="Wrap"
+                                       Text="Drag pages to reorder. Double-click to view full size. Right-click for more." />
+                        </StackPanel>
+                    </DockPanel>
+                    <Grid>
+                        <ListBox x:Name="PagesList" SelectionMode="Extended" BorderThickness="0" AllowDrop="True"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 SelectionChanged="Pages_SelectionChanged" KeyDown="Pages_KeyDown"
+                                 PreviewMouseLeftButtonDown="Pages_PreviewMouseLeftButtonDown"
+                                 PreviewMouseLeftButtonUp="Pages_PreviewMouseLeftButtonUp"
+                                 PreviewMouseMove="Pages_PreviewMouseMove"
+                                 DragOver="Pages_DragOver" DragLeave="Pages_DragLeave" Drop="Pages_Drop">
+                            <ListBox.ContextMenu>
+                                <ContextMenu Opened="PagesMenu_Opened">
+                                    <MenuItem x:Name="MenuView" Header="View full size" InputGestureText="Enter" FontWeight="SemiBold" Click="ViewFull_Click" />
+                                    <Separator />
+                                    <MenuItem x:Name="MenuRotateRight" Header="Turn right" Click="Rotate_Click" />
+                                    <MenuItem x:Name="MenuRotateLeft" Header="Turn left" Click="RotateLeft_Click" />
+                                    <Separator />
+                                    <MenuItem x:Name="MenuFirst" Header="Move to start" Click="MoveFirst_Click" />
+                                    <MenuItem x:Name="MenuEarlier" Header="Move earlier" InputGestureText="Ctrl+Left" Click="MoveEarlier_Click" />
+                                    <MenuItem x:Name="MenuLater" Header="Move later" InputGestureText="Ctrl+Right" Click="MoveLater_Click" />
+                                    <MenuItem x:Name="MenuLast" Header="Move to end" Click="MoveLast_Click" />
+                                    <Separator />
+                                    <MenuItem x:Name="MenuDelete" Header="Delete" InputGestureText="Del" Click="Remove_Click" />
+                                    <Separator />
+                                    <MenuItem x:Name="MenuSelectAll" Header="Select all" InputGestureText="Ctrl+A" Click="SelectAll_Click" />
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <EventSetter Event="MouseDoubleClick" Handler="PageItem_DoubleClick" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSlot}" Value="True">
+                                            <Setter Property="Focusable" Value="False" />
+                                            <Setter Property="Cursor" Value="Hand" />
+                                            <Setter Property="ToolTip" Value="The next page. Click to scan it now instead of waiting." />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.Resources>
+                                <DataTemplate x:Key="PageTemplate">
+                                    <StackPanel Width="150" Margin="5">
+                                        <Grid Width="140" Height="180">
+                                            <Border Background="#ECEFF1" BorderBrush="#CFD8DC" BorderThickness="1">
+                                                <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="4">
+                                                    <Image.LayoutTransform>
+                                                        <RotateTransform Angle="{Binding Rotation}" />
+                                                    </Image.LayoutTransform>
+                                                </Image>
+                                            </Border>
+                                            <!-- Shown while the mouse is over the page or it is selected. -->
+                                            <StackPanel x:Name="Tools" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                        Margin="0,3,3,0" Visibility="Hidden">
+                                                <Button ToolTip="View full size" Width="24" Height="22" Padding="0" Margin="0,0,2,0"
+                                                         Background="#F5FFFFFF" Click="ViewItem_Click">
+                                                    <Path Data="M1,5 L1,1 L5,1 M1,1 L6,6 M13,9 L13,13 L9,13 M13,13 L8,8" Stroke="#37474F" StrokeThickness="1.6"
+                                                          Width="14" Height="14" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                </Button>
+                                                <Button Content="&#x21BB;" ToolTip="Turn right" Width="24" Height="22" Padding="0" Margin="0,0,2,0"
+                                                        FontFamily="Segoe UI Symbol" FontSize="13" Background="#F5FFFFFF" Click="RotateItem_Click" />
+                                                <Button Content="&#x2715;" ToolTip="Delete this page" Width="24" Height="22" Padding="0"
+                                                        FontSize="11" FontWeight="Bold" Foreground="White" Background="#E53935" BorderBrush="#C62828"
+                                                        Click="DeleteItem_Click" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="{Binding Caption}" HorizontalAlignment="Center" Margin="0,4,0,0" Foreground="#455A64" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                            <Setter TargetName="Tools" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                            <Setter TargetName="Tools" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+
+                                <!-- The page the automatic scan will add next: a countdown, then "Scanning...". -->
+                                <DataTemplate x:Key="SlotTemplate">
+                                    <StackPanel Width="150" Margin="5">
+                                        <Grid Width="140" Height="180">
+                                            <Rectangle Fill="#E3F2FD" Stroke="#1E88E5" StrokeThickness="2" StrokeDashArray="4 3"
+                                                       RadiusX="3" RadiusY="3" />
+                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <TextBlock Text="{Binding Heading}" HorizontalAlignment="Center" FontSize="10"
+                                                           FontWeight="SemiBold" Foreground="#1565C0" Margin="0,0,0,8" />
+                                                <Grid Width="84" Height="84" Visibility="{Binding CountdownVisibility}">
+                                                    <Ellipse Stroke="#BBDEFB" StrokeThickness="7" />
+                                                    <Path Data="{Binding Ring}" Stroke="#1E88E5" StrokeThickness="7"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                    <TextBlock Text="{Binding Seconds}" FontSize="32" FontWeight="Bold" Foreground="#0D47A1"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <StackPanel Visibility="{Binding ScanningVisibility}" Width="110">
+                                                    <TextBlock Text="&#x2399;" FontFamily="Segoe UI Symbol" FontSize="40" Foreground="#1E88E5"
+                                                               HorizontalAlignment="Center" />
+                                                    <ProgressBar IsIndeterminate="True" Height="6" Margin="0,8,0,0" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Hint}" HorizontalAlignment="Center" TextAlignment="Center"
+                                                           TextWrapping="Wrap" Width="120" FontSize="10" Foreground="#455A64" Margin="0,8,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="{Binding Caption}" HorizontalAlignment="Center" Margin="0,4,0,0"
+                                                   Foreground="#1565C0" FontStyle="Italic" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.Resources>
+                        </ListBox>
+                        <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   Foreground="#9E9E9E" TextWrapping="Wrap" MaxWidth="360" IsHitTestVisible="False"
+                                   Text="No pages yet. Put a page on the scanner and press Scan, or start automatic scanning." />
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+        </Grid>
+    </DockPanel>
+</Page>

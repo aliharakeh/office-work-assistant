@@ -12,7 +12,7 @@
         </Style>
     </Window.Resources>
     <DockPanel>
-        <!-- The two ways to use the app: build a pipeline, or run a saved one. -->
+        <!-- The ways to use the app: build a pipeline, run a saved one, or scan pages to a PDF. -->
         <Border DockPanel.Dock="Top" Background="#ECEFF1" BorderBrush="#DDE3E8" BorderThickness="0,0,0,1" Padding="10,6">
             <DockPanel LastChildFill="True">
                 <TextBlock x:Name="ModeHint" DockPanel.Dock="Right" Foreground="#607D8B" FontSize="11"
@@ -26,6 +26,9 @@
                     <RadioButton x:Name="RunMode" Content="Run" GroupName="Mode" Style="{StaticResource ModeButton}"
                                  IsChecked="True" Checked="Mode_Checked"
                                  ToolTip="Run a saved pipeline: choose the files and folders it needs, then press Run." />
+                    <RadioButton x:Name="ScanMode" Content="Scan" GroupName="Mode" Style="{StaticResource ModeButton}"
+                                 Checked="Mode_Checked"
+                                 ToolTip="Scan pages from a connected scanner and save them together as one PDF." />
                 </StackPanel>
             </DockPanel>
         </Border>
