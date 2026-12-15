@@ -147,8 +147,10 @@
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button Content="Add image file..." Style="{StaticResource SmallButton}" Click="AddImage_Click"
+                            <Button x:Name="AddImageButton" Content="Add image file..." Style="{StaticResource SmallButton}" Click="AddImage_Click"
                                     ToolTip="Add a picture (JPEG, PNG, TIFF, BMP) as a page, for example a photo of a document." />
+                            <Button x:Name="AddPdfButton" Content="Add PDF..." Style="{StaticResource SmallButton}" Click="AddPdf_Click"
+                                    ToolTip="Split a PDF into its pages and add each one as a page, to reorder, turn, remove or combine with scans." />
                             <Button x:Name="LeftButton" Content="Move earlier" Style="{StaticResource SmallButton}" Click="MoveEarlier_Click"
                                     ToolTip="Move the selected pages one place earlier (Ctrl+Left)." />
                             <Button x:Name="RightButton" Content="Move later" Style="{StaticResource SmallButton}" Click="MoveLater_Click"
@@ -164,6 +166,18 @@
                                        Text="Drag pages to reorder. Double-click to view full size. Right-click for more." />
                         </StackPanel>
                     </DockPanel>
+                    <!-- Shown while a PDF is split into pages. -->
+                    <Border x:Name="LoadingPanel" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,6" Padding="10,6"
+                            Background="#E3F2FD" BorderBrush="#90CAF9" BorderThickness="1" CornerRadius="3">
+                        <DockPanel>
+                            <TextBlock x:Name="LoadingCount" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0"
+                                       FontWeight="SemiBold" Foreground="#1565C0" />
+                            <StackPanel>
+                                <TextBlock x:Name="LoadingText" FontWeight="SemiBold" Foreground="#0D47A1" TextTrimming="CharacterEllipsis" />
+                                <ProgressBar x:Name="LoadingBar" Height="6" Margin="0,5,0,0" IsIndeterminate="True" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                     <Grid>
                         <ListBox x:Name="PagesList" SelectionMode="Extended" BorderThickness="0" AllowDrop="True"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -278,7 +292,7 @@
                         </ListBox>
                         <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                                    Foreground="#9E9E9E" TextWrapping="Wrap" MaxWidth="360" IsHitTestVisible="False"
-                                   Text="No pages yet. Put a page on the scanner and press Scan, or start automatic scanning." />
+                                   Text="No pages yet. Put a page on the scanner and press Scan, start automatic scanning, or add a PDF or pictures (you can also drop them here)." />
                     </Grid>
                 </DockPanel>
             </Border>

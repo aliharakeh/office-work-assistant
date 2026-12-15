@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -44,7 +46,9 @@ namespace OfficeWorkAssistant.Features.Scan
             Height = 1000;
             MinWidth = 520;
             MinHeight = 400;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            // Placed by FitToScreen, so a tall page window never starts above or below the screen.
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            SourceInitialized += (s, e) => FitToScreen();
             ShowInTaskbar = false;
             Background = new SolidColorBrush(Color.FromRgb(0x45, 0x5A, 0x64));
 
@@ -96,6 +100,78 @@ namespace OfficeWorkAssistant.Features.Scan
             Content = root;
             KeyDown += Window_KeyDown;
             Show(start);
+        }
+
+        // ---- Keeping the window on the screen ----
+
+        const int MonitorDefaultToNearest = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct NativeRect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MonitorInfo
+        {
+            public int Size;
+            public NativeRect Monitor;
+            public NativeRect Work;
+            public int Flags;
+        }
+
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr window, int flags);
+
+        [DllImport("user32.dll")]
+        static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+        // Shrinks the window to the work area (the screen without the taskbar) of the monitor the main window is on,
+        // and centers it over the main window without letting any edge, above all the title bar, leave that area.
+        void FitToScreen()
+        {
+            IntPtr anchor = Owner != null ? new WindowInteropHelper(Owner).Handle : IntPtr.Zero;
+            if (anchor == IntPtr.Zero)
+                anchor = new WindowInteropHelper(this).Handle;
+            var source = PresentationSource.FromVisual(this);
+            Matrix toDips = source != null && source.CompositionTarget != null
+                ? source.CompositionTarget.TransformFromDevice
+                : Matrix.Identity;
+
+            Rect work = SystemParameters.WorkArea;
+            var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+            IntPtr monitor = MonitorFromWindow(anchor, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+                work = ToDips(info.Work, toDips);
+
+            Rect around = work;
+            NativeRect ownerRect;
+            if (Owner != null && GetWindowRect(anchor, out ownerRect))
+                around = ToDips(ownerRect, toDips);
+
+            const double Gap = 8;
+            double maxWidth = Math.Max(200, work.Width - 2 * Gap);
+            double maxHeight = Math.Max(200, work.Height - 2 * Gap);
+            MinWidth = Math.Min(MinWidth, maxWidth);
+            MinHeight = Math.Min(MinHeight, maxHeight);
+            Width = Math.Min(Width, maxWidth);
+            Height = Math.Min(Height, maxHeight);
+
+            double left = around.Left + (around.Width - Width) / 2;
+            double top = around.Top + (around.Height - Height) / 2;
+            Left = Math.Max(work.Left + Gap, Math.Min(left, work.Right - Gap - Width));
+            Top = Math.Max(work.Top + Gap, Math.Min(top, work.Bottom - Gap - Height));
+        }
+
+        static Rect ToDips(NativeRect rect, Matrix toDips)
+        {
+            var topLeft = toDips.Transform(new Point(rect.Left, rect.Top));
+            var bottomRight = toDips.Transform(new Point(rect.Right, rect.Bottom));
+            return new Rect(topLeft, bottomRight);
         }
 
         static Button Tool(Panel bar, string text, string tip, RoutedEventHandler click)

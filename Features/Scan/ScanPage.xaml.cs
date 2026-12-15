@@ -72,6 +72,8 @@ namespace OfficeWorkAssistant.Features.Scan
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         bool _loading = true;
         bool _scanning;
+        // True while a PDF is being split into pages.
+        bool _importing;
         bool _auto;
         bool _unsaved;
         int _countdown;
@@ -210,7 +212,7 @@ namespace OfficeWorkAssistant.Features.Scan
 
         async void RunScan()
         {
-            if (_scanning)
+            if (_scanning || _importing)
                 return;
             if (Scanners.SelectedItem == null)
             {
@@ -337,6 +339,8 @@ namespace OfficeWorkAssistant.Features.Scan
 
         void Timer_Tick(object sender, EventArgs e)
         {
+            if (_importing)
+                return; // Hold the countdown until the PDF is in.
             _countdown--;
             if (_countdown > 0)
             {
@@ -713,7 +717,7 @@ namespace OfficeWorkAssistant.Features.Scan
             if (container.Content is ScanSlot)
             {
                 e.Handled = true;
-                if (_auto && !_scanning)
+                if (_auto && !_scanning && !_importing)
                 {
                     _timer.Stop();
                     AutoStatus.Text = "Scanning now...";
@@ -749,7 +753,7 @@ namespace OfficeWorkAssistant.Features.Scan
 
         void Pages_PreviewMouseMove(object sender, MouseEventArgs e)
         {
-            if (_pressed == null || e.LeftButton != MouseButtonState.Pressed || _scanning)
+            if (_pressed == null || e.LeftButton != MouseButtonState.Pressed || _scanning || _importing)
                 return;
             var position = e.GetPosition(PagesList);
             if (Math.Abs(position.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
@@ -773,7 +777,7 @@ namespace OfficeWorkAssistant.Features.Scan
         void Pages_DragOver(object sender, DragEventArgs e)
         {
             bool pages = e.Data.GetDataPresent(DragFormat);
-            bool files = !pages && e.Data.GetDataPresent(DataFormats.FileDrop) && !_scanning;
+            bool files = !pages && e.Data.GetDataPresent(DataFormats.FileDrop) && !_scanning && !_importing;
             if (!pages && !files)
             {
                 e.Effects = DragDropEffects.None;
@@ -806,11 +810,11 @@ namespace OfficeWorkAssistant.Features.Scan
                 if (dragged != null)
                     MoveTo(dragged, insertAt);
             }
-            else if (e.Data.GetDataPresent(DataFormats.FileDrop) && !_scanning)
+            else if (e.Data.GetDataPresent(DataFormats.FileDrop) && !_scanning && !_importing)
             {
                 var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
                 if (paths != null)
-                    AddImageFiles(paths, insertAt);
+                    AddFiles(paths, insertAt);
             }
         }
 
@@ -910,19 +914,83 @@ namespace OfficeWorkAssistant.Features.Scan
             };
             if (dialog.ShowDialog(Window.GetWindow(this)) != true)
                 return;
-            AddImageFiles(dialog.FileNames, _pages.Count);
+            AddFiles(dialog.FileNames, _pages.Count);
         }
 
-        // Adds pictures as pages at position insertAt. A multi-page TIFF gives one page per frame.
-        void AddImageFiles(string[] files, int insertAt)
+        void AddPdf_Click(object sender, RoutedEventArgs e)
         {
+            var dialog = new OpenFileDialog
+            {
+                Title = "Add the pages of PDF files",
+                Filter = "PDF files|*.pdf|All files|*.*",
+                Multiselect = true
+            };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true)
+                return;
+            AddFiles(dialog.FileNames, _pages.Count);
+        }
+
+        static bool IsPdf(string path)
+        {
+            return string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Adds pictures and PDFs as pages at position insertAt. A multi-page TIFF gives one page per frame,
+        // and a PDF one page per PDF page.
+        async void AddFiles(string[] files, int insertAt)
+        {
+            if (_importing)
+                return;
             var added = new List<PageItem>();
             var failed = new List<string>();
+            var pdfErrors = new List<string>();
+            bool anyPdf = false;
+            foreach (string file in files)
+                anyPdf |= IsPdf(file);
+            if (anyPdf)
+            {
+                _importing = true;
+                UpdateButtons();
+            }
             foreach (string file in files)
             {
                 if (Directory.Exists(file))
                 {
                     failed.Add(Path.GetFileName(file));
+                    continue;
+                }
+                if (IsPdf(file))
+                {
+                    string name = Path.GetFileName(file);
+                    ShowLoading(name, 0, 0);
+                    var dispatcher = Dispatcher;
+                    try
+                    {
+                        // Each page appears as soon as it is drawn; its thumbnail is made on the loading thread.
+                        await ScanWork.LoadPdfAsync(file, _sessionFolder, (done, total, page) =>
+                        {
+                            var thumb = page == null ? null : Thumbnail(page.FilePath);
+                            dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                ShowLoading(name, done, total);
+                                if (page == null)
+                                    return;
+                                var item = new PageItem { Page = page, Thumb = thumb, Rotation = page.Rotation };
+                                _pages.Insert(NextIndex(insertAt, added), item);
+                                added.Add(item);
+                                Renumber();
+                                if (added.Count == 1)
+                                    PagesList.ScrollIntoView(item);
+                                UpdateButtons();
+                            }));
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        pdfErrors.Add(ex.Message);
+                    }
+                    // Let the queued pages arrive before the next file.
+                    await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
                     continue;
                 }
                 try
@@ -935,7 +1003,7 @@ namespace OfficeWorkAssistant.Features.Scan
                         double dpi = frame.DpiX > 1 ? frame.DpiX : 96;
                         var page = ScanWork.SaveBitmap(frame, _sessionFolder, ScanColor.Color, dpi);
                         var item = new PageItem { Page = page, Thumb = Thumbnail(page.FilePath) };
-                        _pages.Insert(Math.Min(insertAt + added.Count, _pages.Count), item);
+                        _pages.Insert(NextIndex(insertAt, added), item);
                         added.Add(item);
                     }
                 }
@@ -950,12 +1018,50 @@ namespace OfficeWorkAssistant.Features.Scan
                 _unsaved = true;
                 PagesList.SelectedItems.Clear();
                 foreach (var item in added)
-                    PagesList.SelectedItems.Add(item);
+                    if (_pages.Contains(item))
+                        PagesList.SelectedItems.Add(item);
                 PagesList.ScrollIntoView(added[0]);
             }
+            _importing = false;
+            LoadingPanel.Visibility = Visibility.Collapsed;
             Status.Text = "Added " + Pages(added.Count) + ". " + Pages(_pages.Count) + " in total." +
-                (failed.Count > 0 ? " Could not read as a picture: " + string.Join(", ", failed) + "." : "");
+                (failed.Count > 0 ? " Could not read as a picture: " + string.Join(", ", failed) + "." : "") +
+                (pdfErrors.Count > 0 ? " " + string.Join(" ", pdfErrors) : "");
             UpdateButtons();
+        }
+
+        // Where the next added page goes: after the last one added (even if pages were moved or deleted meanwhile),
+        // or at insertAt for the first.
+        int NextIndex(int insertAt, List<PageItem> added)
+        {
+            for (int i = added.Count - 1; i >= 0; i--)
+            {
+                int index = _pages.IndexOf(added[i]);
+                if (index >= 0)
+                    return index + 1;
+            }
+            return Math.Min(insertAt, _pages.Count);
+        }
+
+        // The bar above the pages while a PDF is read: "Opening" until its page count is known, then page by page.
+        void ShowLoading(string name, int done, int total)
+        {
+            LoadingPanel.Visibility = Visibility.Visible;
+            if (total <= 0)
+            {
+                LoadingText.Text = "Opening " + name + "...";
+                LoadingCount.Text = "";
+                LoadingBar.IsIndeterminate = true;
+            }
+            else
+            {
+                LoadingText.Text = "Reading the pages of " + name + "...";
+                LoadingCount.Text = "Page " + Math.Min(done + 1, total) + " of " + total;
+                LoadingBar.IsIndeterminate = false;
+                LoadingBar.Maximum = total;
+                LoadingBar.Value = done;
+            }
+            Status.Text = LoadingText.Text;
         }
 
         void SavePdf_Click(object sender, RoutedEventArgs e)
@@ -1034,16 +1140,18 @@ namespace OfficeWorkAssistant.Features.Scan
             bool any = _pages.Count > 0;
             bool selected = PagesList.SelectedItems.Count > 0;
             bool scanner = Scanners.SelectedItem != null;
-            ScanButton.IsEnabled = !_scanning && !_auto && scanner;
+            bool busy = _scanning || _importing;
+            ScanButton.IsEnabled = !busy && !_auto && scanner;
             ScanButton.Content = _scanning ? "Scanning..." : "Scan";
-            ClearButton.IsEnabled = any && !_scanning;
-            SavePdfButton.IsEnabled = any && !_scanning;
-            LeftButton.IsEnabled = RightButton.IsEnabled = RotateButton.IsEnabled = RemoveButton.IsEnabled = selected && !_scanning;
+            ClearButton.IsEnabled = any && !busy;
+            SavePdfButton.IsEnabled = any && !busy;
+            AddImageButton.IsEnabled = AddPdfButton.IsEnabled = !busy;
+            LeftButton.IsEnabled = RightButton.IsEnabled = RotateButton.IsEnabled = RemoveButton.IsEnabled = selected && !busy;
             Scanners.IsEnabled = SourceBox.IsEnabled = ColorBox.IsEnabled = DpiBox.IsEnabled = PaperBox.IsEnabled =
                 BrightnessSlider.IsEnabled = ContrastSlider.IsEnabled = SecondsBox.IsEnabled = !_scanning && !_auto;
             AutoButton.Content = _auto ? "Stop automatic scanning" : "Start automatic scanning";
-            AutoButton.IsEnabled = _auto || (scanner && !_scanning);
-            EmptyHint.Visibility = any || _slots.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+            AutoButton.IsEnabled = _auto || (scanner && !busy);
+            EmptyHint.Visibility = any || _slots.Count > 0 || _importing ? Visibility.Collapsed : Visibility.Visible;
             if (_slots.Count > 0)
                 _slot.Number = _pages.Count + 1;
             PagesHeader.Text = any ? "SCANNED PAGES (" + _pages.Count + ")" : "SCANNED PAGES";

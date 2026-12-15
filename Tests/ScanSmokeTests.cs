@@ -78,6 +78,79 @@ internal static class ScanSmokeTests
             Check(string.Concat(ScanWork.Reorder(letters, new List<string> { "C" }, 2)) == "ABCDE", "Dropping on itself changes nothing.");
             Check(string.Concat(ScanWork.Reorder(letters, new List<string> { "B", "C" }, 4)) == "ADBCE", "A block moves together.");
 
+            // Loading a PDF: one page item per PDF page, each drawn by PDFium as its preview, with progress.
+            string source = Path.Combine(folder, "source.pdf");
+            using (var document = new PdfDocument())
+            {
+                using (var stream = new MemoryStream(File.ReadAllBytes(pages[0].FilePath)))
+                using (var image = PdfSharp.Drawing.XImage.FromStream(stream))
+                {
+                    var first = document.AddPage();
+                    first.Width = PdfSharp.Drawing.XUnit.FromPoint(595);
+                    first.Height = PdfSharp.Drawing.XUnit.FromPoint(842);
+                    using (var graphics = PdfSharp.Drawing.XGraphics.FromPdfPage(first))
+                        graphics.DrawImage(image, 0, 0, 595, 842);
+                }
+                // A landscape page stored turned a quarter: its preview is the page before the turn.
+                var second = document.AddPage();
+                second.Width = PdfSharp.Drawing.XUnit.FromPoint(842);
+                second.Height = PdfSharp.Drawing.XUnit.FromPoint(595);
+                using (var graphics = PdfSharp.Drawing.XGraphics.FromPdfPage(second))
+                    graphics.DrawRectangle(PdfSharp.Drawing.XBrushes.Red, 0, 0, 100, 100);
+                second.Rotate = 90;
+                var third = document.AddPage();
+                using (var graphics = PdfSharp.Drawing.XGraphics.FromPdfPage(third))
+                    graphics.DrawString("Hello", new PdfSharp.Drawing.XFont("Arial", 40), PdfSharp.Drawing.XBrushes.Black, 50, 80);
+                document.Save(source);
+            }
+            string session = Path.Combine(folder, "session");
+            var reports = new List<string>();
+            var loaded = ScanWork.LoadPdfAsync(source, session,
+                (done, total, page) => reports.Add(done + "/" + total + (page == null ? "" : "+"))).Result;
+            Check(string.Join(" ", reports) == "0/3 1/3+ 2/3+ 3/3+", "Progress reports each page: " + string.Join(" ", reports));
+            Check(loaded.Count == 3, "A PDF gives one item per page: " + loaded.Count);
+            Check(Pdfium.Available, "PDFium loads (" + (Environment.Is64BitProcess ? "x64" : "x86") + ").");
+            foreach (var page in loaded)
+                Check(page.HasPreview && File.Exists(page.FilePath), "Every PDF page is drawn as its preview.");
+            Check(loaded[0].PixelWidth == 1240 && Math.Abs(loaded[0].Dpi - 150) < 1,
+                "Previews are drawn at 150 DPI: " + loaded[0].PixelWidth + " at " + loaded[0].Dpi);
+            Check(loaded[1].Rotation == 90 && loaded[0].Rotation == 0, "The PDF's page turn is kept.");
+            Check(loaded[1].PixelWidth > loaded[1].PixelHeight, "A turned page is drawn before its turn: " +
+                loaded[1].PixelWidth + " x " + loaded[1].PixelHeight);
+            var red = new FormatConvertedBitmap(new BitmapImage(new Uri(loaded[1].FilePath)), PixelFormats.Bgr32, null, 0);
+            var corner = new byte[4];
+            red.CopyPixels(new System.Windows.Int32Rect(20, 20, 1, 1), corner, 4, 0);
+            Check(corner[2] > 200 && corner[1] < 80, "The drawing is in the preview, top left as on the unturned page.");
+            var hello = new FormatConvertedBitmap(new BitmapImage(new Uri(loaded[2].FilePath)), PixelFormats.Gray8, null, 0);
+            var row = new byte[hello.PixelWidth * hello.PixelHeight];
+            hello.CopyPixels(row, hello.PixelWidth, 0);
+            int dark = 0;
+            foreach (byte value in row)
+                if (value < 100)
+                    dark++;
+            Check(dark > 500, "Text pages are drawn too: " + dark + " dark pixels.");
+            Check(loaded[0].PdfPath != source && loaded[0].PdfPath.StartsWith(session), "The PDF is copied into the session folder.");
+
+            // Mixed save: a scanned page, then the PDF pages reordered, one turned again.
+            loaded[2].Rotation = 270;
+            var mixed = new List<ScannedPage> { pages[2], loaded[2], loaded[0], loaded[1] };
+            string combined = Path.Combine(folder, "combined.pdf");
+            ScanWork.SavePdf(mixed, combined);
+            using (var document = PdfReader.Open(combined, PdfDocumentOpenMode.Import))
+            {
+                Check(document.PageCount == 4, "Scans and PDF pages save together.");
+                Check(document.Pages[1].Rotate == 270, "A turned PDF page is saved turned.");
+                Check(Math.Abs(document.Pages[3].Width.Point - 842) < 1 && document.Pages[3].Rotate == 90,
+                    "A PDF page keeps its size and turn: " + document.Pages[3].Width.Point);
+            }
+
+            bool badPdf = false;
+            string notPdf = Path.Combine(folder, "bad.pdf");
+            File.WriteAllText(notPdf, "not a pdf");
+            try { ScanWork.LoadPdf(notPdf, session); } catch (InvalidOperationException) { badPdf = true; }
+            Check(badPdf, "A file that is not a PDF is refused.");
+            Check(Directory.GetFiles(session, "*.pdf").Length == 1, "A refused PDF leaves no copy behind.");
+
             // WIA is part of Windows; listing scanners must work even with none attached.
             var scanners = ScanWork.FindScannersAsync().Result;
             Console.WriteLine("WIA scanners found: " + scanners.Count);

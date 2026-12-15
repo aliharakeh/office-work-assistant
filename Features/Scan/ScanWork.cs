@@ -4,10 +4,14 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Xml.Serialization;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 
 namespace OfficeWorkAssistant.Features.Scan
 {
@@ -72,6 +76,8 @@ namespace OfficeWorkAssistant.Features.Scan
 
     // One scanned page kept on disk in the session folder. Rotation is applied only when the PDF is written,
     // so turning a page never re-compresses the image.
+    // A page taken from a loaded PDF also names that PDF (a copy in the session folder) and its page number:
+    // Save PDF copies that page as it is, and FilePath is only its preview picture.
     public sealed class ScannedPage
     {
         public string FilePath { get; set; }
@@ -79,6 +85,10 @@ namespace OfficeWorkAssistant.Features.Scan
         public int PixelHeight { get; set; }
         public double Dpi { get; set; }
         public int Rotation { get; set; }
+        public string PdfPath { get; set; }
+        public int PdfPage { get; set; }
+        // False when the PDF page could not be drawn, so FilePath shows a stand-in instead of the page.
+        public bool HasPreview { get; set; }
     }
 
     // Scanning through Windows Image Acquisition (WIA 2.0 Automation, part of Windows Vista and later,
@@ -587,7 +597,8 @@ namespace OfficeWorkAssistant.Features.Scan
             return rest;
         }
 
-        // Writes every page, in order, into one PDF. Each PDF page has the paper size of its scan.
+        // Writes every page, in order, into one PDF. Each scanned page has the paper size of its scan;
+        // a page from a loaded PDF is copied as it is, with its turn applied.
         public static void SavePdf(IList<ScannedPage> pages, string path)
         {
             if (pages == null || pages.Count == 0)
@@ -595,6 +606,8 @@ namespace OfficeWorkAssistant.Features.Scan
             string folder = Path.GetDirectoryName(Path.GetFullPath(path));
             Directory.CreateDirectory(folder);
             string temp = Path.Combine(folder, "~" + Guid.NewGuid().ToString("N") + ".tmp");
+            // Loaded PDFs whose pages are copied, opened once each.
+            var sources = new Dictionary<string, PdfDocument>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 using (var document = new PdfDocument())
@@ -603,6 +616,19 @@ namespace OfficeWorkAssistant.Features.Scan
                     document.Info.Creator = "Office Work Assistant";
                     foreach (var scanned in pages)
                     {
+                        int rotation = ((scanned.Rotation % 360) + 360) % 360;
+                        if (!string.IsNullOrEmpty(scanned.PdfPath))
+                        {
+                            PdfDocument source;
+                            if (!sources.TryGetValue(scanned.PdfPath, out source))
+                            {
+                                source = PdfReader.Open(scanned.PdfPath, PdfDocumentOpenMode.Import);
+                                sources.Add(scanned.PdfPath, source);
+                            }
+                            var copied = document.AddPage(source.Pages[scanned.PdfPage]);
+                            copied.Rotate = rotation;
+                            continue;
+                        }
                         using (var stream = new MemoryStream(File.ReadAllBytes(scanned.FilePath)))
                         using (var image = XImage.FromStream(stream))
                         {
@@ -614,7 +640,6 @@ namespace OfficeWorkAssistant.Features.Scan
                             page.Height = XUnit.FromPoint(height);
                             using (var graphics = XGraphics.FromPdfPage(page))
                                 graphics.DrawImage(image, 0, 0, width, height);
-                            int rotation = ((scanned.Rotation % 360) + 360) % 360;
                             if (rotation != 0)
                                 page.Rotate = rotation;
                         }
@@ -627,9 +652,172 @@ namespace OfficeWorkAssistant.Features.Scan
             }
             finally
             {
+                foreach (var source in sources.Values)
+                    source.Dispose();
                 if (File.Exists(temp))
                     File.Delete(temp);
             }
+        }
+
+        // ---- Loading a PDF: one page item per PDF page ----
+
+        // Previews are drawn at this resolution, with the long side at most PreviewMaxPixels.
+        const double PreviewDpi = 150;
+        const int PreviewMaxPixels = 2500;
+
+        // Splits a PDF into pages: the PDF is copied into folder and each of its pages becomes a ScannedPage
+        // that Save PDF copies unchanged. Each page's preview is drawn by PDFium; when PDFium is missing or
+        // fails on a page, that page shows a stand-in with its page number.
+        // progress (on the loading thread) gets (0, total, null) once the PDF is open, then (done, total, page)
+        // as each page is ready, so pages can be shown while the rest are still drawn.
+        public static Task<List<ScannedPage>> LoadPdfAsync(string path, string folder, Action<int, int, ScannedPage> progress = null)
+        {
+            // WPF drawing (the stand-in pictures) needs an STA thread.
+            return OnStaThread(() => LoadPdf(path, folder, progress));
+        }
+
+        public static List<ScannedPage> LoadPdf(string path, string folder, Action<int, int, ScannedPage> progress = null)
+        {
+            Directory.CreateDirectory(folder);
+            string copy = Path.Combine(folder, "source-" + Guid.NewGuid().ToString("N") + ".pdf");
+            File.Copy(path, copy);
+            var sizes = new List<Size>();
+            var turns = new List<int>();
+            try
+            {
+                PdfDocument document;
+                try
+                {
+                    document = PdfReader.Open(copy, PdfDocumentOpenMode.Import);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException("Could not open the PDF " + Path.GetFileName(path) + ". " + ex.Message, ex);
+                }
+                using (document)
+                {
+                    if (document.SecuritySettings.IsEncrypted)
+                        throw new InvalidOperationException("The PDF " + Path.GetFileName(path) + " is protected, so its pages cannot be taken out.");
+                    if (document.PageCount == 0)
+                        throw new InvalidOperationException("The PDF " + Path.GetFileName(path) + " has no pages.");
+                    foreach (PdfPage page in document.Pages)
+                    {
+                        double width = page.MediaBox.Width, height = page.MediaBox.Height;
+                        sizes.Add(width > 0 && height > 0 ? new Size(width, height) : new Size(595, 842));
+                        turns.Add(((page.Rotate % 360) + 360) % 360);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                TryDelete(copy);
+                throw;
+            }
+
+            int total = sizes.Count;
+            if (progress != null)
+                progress(0, total, null);
+            var pages = new List<ScannedPage>();
+            Pdfium.Document drawer = null;
+            try
+            {
+                try
+                {
+                    drawer = Pdfium.Open(copy);
+                }
+                catch (Exception)
+                {
+                    // No previews then; the pages themselves are still fine.
+                }
+                for (int i = 0; i < total; i++)
+                {
+                    BitmapSource picture = null;
+                    double dpi = 0;
+                    if (drawer != null)
+                    {
+                        try
+                        {
+                            picture = drawer.Render(i, turns[i], PreviewDpi, PreviewMaxPixels, out dpi);
+                        }
+                        catch (Exception)
+                        {
+                            picture = null;
+                        }
+                    }
+                    bool preview = picture != null;
+                    if (!preview)
+                    {
+                        picture = StandIn(i + 1, sizes[i].Width, sizes[i].Height);
+                        dpi = picture.PixelWidth * 72.0 / sizes[i].Width;
+                    }
+                    var scanned = SaveBitmap(Savable(picture), folder, preview ? ScanColor.Color : ScanColor.BlackAndWhite, dpi);
+                    scanned.PdfPath = copy;
+                    scanned.PdfPage = i;
+                    scanned.HasPreview = preview;
+                    scanned.Rotation = turns[i];
+                    pages.Add(scanned);
+                    if (progress != null)
+                        progress(i + 1, total, scanned);
+                }
+            }
+            finally
+            {
+                if (drawer != null)
+                    drawer.Dispose();
+                if (pages.Count == 0)
+                    TryDelete(copy);
+            }
+            return pages;
+        }
+
+        static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        // JPEG and PNG encoders take only some pixel formats; others go to 24-bit color first.
+        static BitmapSource Savable(BitmapSource bitmap)
+        {
+            var format = bitmap.Format;
+            if (format == PixelFormats.Bgr24 || format == PixelFormats.Gray8 || format == PixelFormats.BlackWhite ||
+                format == PixelFormats.Indexed1 || format == PixelFormats.Bgr32)
+                return bitmap;
+            var converted = new FormatConvertedBitmap(bitmap, PixelFormats.Bgr24, null, 0);
+            converted.Freeze();
+            return converted;
+        }
+
+        // A white page of the PDF page's shape saying which page it is, for pages that are not one picture.
+        static BitmapSource StandIn(int number, double width, double height)
+        {
+            const double Long = 900;
+            double scale = Long / Math.Max(width, height);
+            int w = Math.Max(1, (int)Math.Round(width * scale)), h = Math.Max(1, (int)Math.Round(height * scale));
+            var visual = new DrawingVisual();
+            using (var context = visual.RenderOpen())
+            {
+                context.DrawRectangle(Brushes.White, new Pen(Brushes.Gray, 4), new Rect(2, 2, w - 4, h - 4));
+                var typeface = new Typeface("Segoe UI");
+                var title = new FormattedText("PDF page " + number, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                    typeface, w / 9.0, Brushes.DimGray, 1.0);
+                var note = new FormattedText("No preview. The page is kept\nas it is in the PDF.", CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight, typeface, w / 22.0, Brushes.Gray, 1.0);
+                note.TextAlignment = TextAlignment.Center;
+                title.TextAlignment = TextAlignment.Center;
+                context.DrawText(title, new Point(w / 2.0, h / 2.0 - title.Height));
+                context.DrawText(note, new Point(w / 2.0, h / 2.0 + 10));
+            }
+            var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            bitmap.Freeze();
+            return bitmap;
         }
 
         public static string Describe(COMException ex)
