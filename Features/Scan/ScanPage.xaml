@@ -2,7 +2,8 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       Title="Scan to PDF"
-      Background="#F4F6F8">
+      Background="#F4F6F8" AllowDrop="True"
+      PreviewDragOver="Page_PreviewDragOver" PreviewDragLeave="Page_PreviewDragLeave" PreviewDrop="Page_PreviewDrop">
     <Page.Resources>
         <Style x:Key="BarButton" TargetType="Button">
             <Setter Property="Padding" Value="12,4" />
@@ -163,7 +164,7 @@
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="PagesHeader" Text="SCANNED PAGES" FontSize="11" FontWeight="SemiBold" Foreground="#607D8B" />
                             <TextBlock FontSize="10" Foreground="#9E9E9E" TextWrapping="Wrap"
-                                       Text="Drag pages to reorder. Double-click to view full size. Right-click for more." />
+                                       Text="Drag pages to reorder. Drop pictures, PDFs or folders anywhere to add them. Double-click to view full size. Right-click for more." />
                         </StackPanel>
                     </DockPanel>
                     <!-- Shown while a PDF is split into pages. -->
@@ -292,7 +293,15 @@
                         </ListBox>
                         <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                                    Foreground="#9E9E9E" TextWrapping="Wrap" MaxWidth="360" IsHitTestVisible="False"
-                                   Text="No pages yet. Put a page on the scanner and press Scan, start automatic scanning, or add a PDF or pictures (you can also drop them here)." />
+                                   Text="No pages yet. Put a page on the scanner and press Scan, start automatic scanning, or add a PDF or pictures (you can also drop them, or a folder of them, anywhere on this page)." />
+                        <!-- Shown while files are dragged over the page. -->
+                        <Grid x:Name="DropHint" IsHitTestVisible="False" Visibility="Collapsed">
+                            <Rectangle Fill="#141E88E5" Stroke="#1E88E5" StrokeThickness="2" StrokeDashArray="4 3" RadiusX="4" RadiusY="4" />
+                            <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12" Padding="14,6"
+                                    Background="#1E88E5" CornerRadius="3">
+                                <TextBlock x:Name="DropHintText" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            </Border>
+                        </Grid>
                     </Grid>
                 </DockPanel>
             </Border>

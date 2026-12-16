@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -777,7 +778,7 @@ namespace OfficeWorkAssistant.Features.Scan
         void Pages_DragOver(object sender, DragEventArgs e)
         {
             bool pages = e.Data.GetDataPresent(DragFormat);
-            bool files = !pages && e.Data.GetDataPresent(DataFormats.FileDrop) && !_scanning && !_importing;
+            bool files = !pages && DroppedFiles(e.Data) != null && !_scanning && !_importing;
             if (!pages && !files)
             {
                 e.Effects = DragDropEffects.None;
@@ -803,6 +804,7 @@ namespace OfficeWorkAssistant.Features.Scan
         {
             int insertAt = DropTarget(e);
             HideInsertion();
+            HideDropHint();
             e.Handled = true;
             if (e.Data.GetDataPresent(DragFormat))
             {
@@ -810,12 +812,145 @@ namespace OfficeWorkAssistant.Features.Scan
                 if (dragged != null)
                     MoveTo(dragged, insertAt);
             }
-            else if (e.Data.GetDataPresent(DataFormats.FileDrop) && !_scanning && !_importing)
+            else if (!_scanning && !_importing)
             {
-                var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (paths != null)
-                    AddFiles(paths, insertAt);
+                var files = DroppedFiles(e.Data);
+                if (files != null)
+                    AddDropped(files, insertAt);
             }
+            _dropData = null;
+            _dropFiles = null;
+        }
+
+        // ---- Dropping files anywhere on the page (the pages list itself places them at the mouse) ----
+
+        static readonly string[] PictureExtensions =
+            { ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".tif", ".tiff", ".bmp", ".gif", ".ico", ".wdp", ".jxr" };
+
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        static extern int StrCmpLogicalW(string first, string second);
+
+        IDataObject _dropData;
+        string[] _dropFiles;
+        int _dragOvers;
+
+        static bool IsPicture(string path)
+        {
+            return Array.IndexOf(PictureExtensions, Path.GetExtension(path).ToLowerInvariant()) >= 0;
+        }
+
+        // The dragged pictures and PDFs, with each folder replaced by the pictures and PDFs directly in it,
+        // in Explorer's name order; null when there are none. Kept for the drag, so folders are read once.
+        string[] DroppedFiles(IDataObject data)
+        {
+            if (ReferenceEquals(data, _dropData))
+                return _dropFiles;
+            _dropData = data;
+            _dropFiles = null;
+            if (!data.GetDataPresent(DataFormats.FileDrop))
+                return null;
+            var paths = data.GetData(DataFormats.FileDrop) as string[];
+            if (paths == null)
+                return null;
+            var files = new List<string>();
+            foreach (string path in paths)
+            {
+                if (Directory.Exists(path))
+                {
+                    string[] inside;
+                    try
+                    {
+                        inside = Directory.GetFiles(path);
+                    }
+                    catch (Exception)
+                    {
+                        continue;
+                    }
+                    Array.Sort(inside, (a, b) => StrCmpLogicalW(a, b));
+                    foreach (string file in inside)
+                        if (IsPicture(file) || IsPdf(file))
+                            files.Add(file);
+                }
+                else if (IsPicture(path) || IsPdf(path))
+                    files.Add(path);
+            }
+            _dropFiles = files.Count > 0 ? files.ToArray() : null;
+            return _dropFiles;
+        }
+
+        bool OverPages(DragEventArgs e)
+        {
+            var position = e.GetPosition(PagesList);
+            return position.X >= 0 && position.Y >= 0 && position.X < PagesList.ActualWidth && position.Y < PagesList.ActualHeight;
+        }
+
+        void Page_PreviewDragOver(object sender, DragEventArgs e)
+        {
+            _dragOvers++;
+            if (e.Data.GetDataPresent(DragFormat))
+                return;
+            var files = DroppedFiles(e.Data);
+            if (files == null)
+            {
+                HideDropHint();
+                return;
+            }
+            bool busy = _scanning || _importing;
+            DropHintText.Text = busy
+                ? "Wait until the scan or the PDF being read is finished, then drop again."
+                : "Drop to add " + (files.Length == 1 ? "1 file" : files.Length + " files") + " as pages";
+            DropHint.Visibility = Visibility.Visible;
+            if (!busy && OverPages(e))
+                return; // The pages list shows where they will go.
+            HideInsertion();
+            e.Effects = busy ? DragDropEffects.None : DragDropEffects.Copy;
+            e.Handled = true;
+        }
+
+        void Page_PreviewDragLeave(object sender, DragEventArgs e)
+        {
+            // Also fires when moving between elements of the page, followed at once by a DragOver;
+            // hide only when none comes (the mouse left the page, or the drag was cancelled with Esc).
+            int seen = _dragOvers;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_dragOvers != seen)
+                    return;
+                HideDropHint();
+                HideInsertion();
+                _dropData = null;
+                _dropFiles = null;
+            }), DispatcherPriority.Background);
+        }
+
+        void Page_PreviewDrop(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DragFormat))
+                return;
+            var files = DroppedFiles(e.Data);
+            HideDropHint();
+            if (files == null)
+                return;
+            bool busy = _scanning || _importing;
+            if (!busy && OverPages(e))
+                return; // Pages_Drop adds them where the insertion line was.
+            e.Handled = true;
+            _dropData = null;
+            _dropFiles = null;
+            if (busy)
+                return;
+            AddDropped(files, _pages.Count);
+        }
+
+        // Adds the files once the drop has returned, so Explorer is not held while they load.
+        void AddDropped(string[] files, int insertAt)
+        {
+            Dispatcher.BeginInvoke(new Action(() => AddFiles(files, insertAt)), DispatcherPriority.Background);
+        }
+
+        void HideDropHint()
+        {
+            DropHint.Visibility = Visibility.Collapsed;
         }
 
         // Where a drop at the mouse would insert, with the insertion line shown there.
