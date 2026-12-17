@@ -1,0 +1,48 @@
+name: Build and release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'claude/charming-lamport-ew8udg'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - uses: nuget/setup-nuget@v2
+
+      - name: Restore packages
+        run: nuget restore packages.config -PackagesDirectory packages
+
+      - name: Build Release
+        run: msbuild OfficeWorkAssistant.csproj /p:Configuration=Release /v:minimal
+
+      - name: Zip release
+        shell: pwsh
+        run: |
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          $zip = "OfficeWorkAssistant-$sha.zip"
+          Get-ChildItem bin\Release -Recurse -Include *.pdb | Remove-Item
+          Compress-Archive -Path bin\Release\* -DestinationPath $zip
+          "ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TAG=build-$sha" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OfficeWorkAssistant
+          path: ${{ env.ZIP }}
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:TAG $env:ZIP --target "${{ github.sha }}" --title "Office Work Assistant ($env:TAG)" --notes "Release build of ${{ github.sha }}. Unzip and run OfficeWorkAssistant.exe (needs the .NET Framework 4.8 runtime)." --prerelease
