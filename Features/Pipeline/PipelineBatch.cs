@@ -92,7 +92,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 var first = InputKeys(def, node, ports[0], layout);
                 var second = ports.Length == 2 ? InputKeys(def, node, ports[1], layout) : new List<string>();
                 var fill = node.Settings as FillColumnsSettings;
-                if (fill != null && fill.OutputInput > 0)
+                if (fill != null && fill.OutputInput > 0 && !fill.FillEach)
                 {
                     layout.Add(node.Id, new[] { second.Count == 0 ? PortOut : second[0] });
                     continue;
@@ -206,6 +206,14 @@ namespace OfficeWorkAssistant.Features.Pipeline
             var fill = node.Settings as FillColumnsSettings;
             if (node.Kind != PipelineStepKind.FillColumns || fill == null || fill.OutputInput != 0)
                 return false;
+            // A Load folder with one result per file carries a batch that the links do not show. A match formula
+            // would fill only its first file.
+            foreach (var id in Upstream(def, node.Id))
+            {
+                var folder = Find(def, id).Settings as LoadFolderSettings;
+                if (folder != null && folder.Output == LoadFolderOutput.PerFile)
+                    return false;
+            }
             var keys = fill.Keys ?? new List<FillColumnsKey>();
             var layout = ResultLayout(def);
             var targets = BatchLinks(def, node, PortIn);
@@ -274,9 +282,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     continue;
                 }
                 int start = i + 1;
-                int pos = start;
-                while (pos < formula.Length && (char.IsLetterOrDigit(formula[pos]) || formula[pos] == '_'))
-                    pos++;
+                int pos = ExpressionEngine.NameEnd(formula, start);
                 string name = formula.Substring(start, pos - start);
                 string column;
                 object builtIn;
@@ -389,6 +395,26 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 first = ReadPort(def, node, ports[0], cache, layout);
                 second = ReadPort(def, node, ports[1], cache, layout);
                 var selectedFill = node.Settings as FillColumnsSettings;
+                if (selectedFill != null && selectedFill.FillEach && selectedFill.OutputInput == 1)
+                {
+                    var lookups = first.ConvertAll(item => item.Table);
+                    var each = new List<PipelineItem>();
+                    foreach (var target in second)
+                    {
+                        try
+                        {
+                            each.Add(OutputItem(node, FillColumnsWork.Fill(lookups, target.Table, null, selectedFill.Rules, 0, true, 1,
+                                selectedFill.MatchFormula, selectedFill.LastMatch, false, selectedFill.FillUnmatched).Table, target.Name));
+                        }
+                        catch (Exception ex)
+                        {
+                            if (second.Count == 1)
+                                throw;
+                            throw new InvalidOperationException(target.Name + ": " + ex.Message, ex);
+                        }
+                    }
+                    return Finish(node, first, second, each);
+                }
                 if (selectedFill != null && selectedFill.OutputInput > 0)
                 {
                     var inputs = new List<PipelineItem>(second);
@@ -421,6 +447,35 @@ namespace OfficeWorkAssistant.Features.Pipeline
             if (JointHighlight(node))
             {
                 var settings = (HighlightSettings)node.Settings;
+                if (settings.OutputInput == 1 && (settings.StyleEach || settings.SelfLookup) && first.Count > 0)
+                {
+                    int count1 = 1;
+                    if (settings.StyleEach)
+                    {
+                        var link = BatchLinks(def, node, PortIn)[0];
+                        count1 = LinkedItems(def, link, cache[link.From], layout).Count;
+                    }
+                    var lookups = first.GetRange(count1, first.Count - count1).ConvertAll(item => item.Table);
+                    var each = new List<PipelineItem>();
+                    foreach (var item in first.GetRange(0, count1))
+                    {
+                        var sheets = new List<DataTable> { item.Table };
+                        sheets.AddRange(lookups);
+                        if (settings.SelfLookup)
+                            sheets.Add(item.Table);
+                        try
+                        {
+                            each.Add(OutputItem(node, HighlightWork.Run(sheets, 1, HighlightToLetters(settings, item.Table, true)), item.Name));
+                        }
+                        catch (Exception ex)
+                        {
+                            if (count1 == 1)
+                                throw;
+                            throw new InvalidOperationException(item.Name + ": " + ex.Message, ex);
+                        }
+                    }
+                    return Finish(node, first, second, each);
+                }
                 if (settings.OutputInput > first.Count)
                     throw new InvalidOperationException("Select a connected sheet to style.");
                 var tables = first.ConvertAll(item => item.Table);

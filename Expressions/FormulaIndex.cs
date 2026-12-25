@@ -94,9 +94,7 @@ namespace OfficeWorkAssistant.Expressions
                 if (c != '$')
                     continue;
                 int start = i + 1;
-                int pos = start;
-                while (pos < text.Length && (char.IsLetterOrDigit(text[pos]) || text[pos] == '_'))
-                    pos++;
+                int pos = ExpressionEngine.NameEnd(text, start);
                 if (pos > start)
                     names.Add(text.Substring(start, pos - start));
                 i = pos - 1;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.IO;
+using System.Xml;
 using System.Xml.Serialization;
 using OfficeWorkAssistant.Excel;
 using OfficeWorkAssistant.Features.Append;
@@ -671,7 +672,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             {
                 try
                 {
-                    def = ser.Deserialize(fs) as PipelineDefinition;
+                    def = ser.Deserialize(KeepSpaces(fs)) as PipelineDefinition;
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -793,8 +794,20 @@ namespace OfficeWorkAssistant.Features.Pipeline
             {
                 ser.Serialize(ms, value);
                 ms.Position = 0;
-                return (T)ser.Deserialize(ms);
+                return (T)ser.Deserialize(KeepSpaces(ms));
             }
+        }
+
+        // The serializer's own reader drops text that is only spaces, such as a separator of one space.
+        static XmlReader KeepSpaces(Stream stream)
+        {
+            return new XmlTextReader(stream)
+            {
+                WhitespaceHandling = WhitespaceHandling.All,
+                Normalization = true,
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null
+            };
         }
 
         // One line for the step box on the canvas.

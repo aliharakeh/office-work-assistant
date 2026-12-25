@@ -29,7 +29,7 @@ namespace OfficeWorkAssistant.Expressions
     // | FIRSTWORD($Name) | LASTWORD($Name) | split parts: $1 $2, $A1 $B1
     public static class ExpressionEngine
     {
-        static readonly Regex Placeholder = new Regex(@"\$(\w+)", RegexOptions.Compiled);
+        static readonly Regex Placeholder = new Regex(@"\$((?:\w+_)?\[[^\]]+\]|\w+)", RegexOptions.Compiled);
 
         static readonly Dictionary<string, Func<object>> Builtins =
             new Dictionary<string, Func<object>>(StringComparer.OrdinalIgnoreCase);
@@ -134,6 +134,7 @@ namespace OfficeWorkAssistant.Expressions
                 new FunctionHelp { Signature = "STARTOFWEEK(d) ENDOFWEEK(d)", Description = "Monday / Sunday of that week.", Example = "STARTOFWEEK($Today)" },
                 new FunctionHelp { Signature = "STARTOFMONTH(d) ENDOFMONTH(d)", Description = "First / last day of that month.", Example = "ENDOFMONTH($Today)" },
                 new FunctionHelp { Signature = "FORMAT(d, fmt)", Description = ".NET date format to text.", Example = "FORMAT($Today, \"dd/MM/yyyy\")" },
+                new FunctionHelp { Signature = "ROUND(number, digits)", Description = "Round to that many decimals (0 when left out); halves round away from zero.", Example = "ROUND($Price * 1.2, 2)" },
                 new FunctionHelp { Signature = "REMOVEDIGITS(text)", Description = "Strip 0-9 from text.", Example = "REMOVEDIGITS($A)" },
                 new FunctionHelp { Signature = "CLEARSYMBOLS(text)", Description = "Keep letters, digits, and spaces only.", Example = "CLEARSYMBOLS($A)" },
                 new FunctionHelp { Signature = "TRIM(text)", Description = "Strip leading and trailing spaces.", Example = "TRIM($A)" },
@@ -171,6 +172,23 @@ namespace OfficeWorkAssistant.Expressions
         static DateTime EndOfMonth(DateTime d)
         {
             return StartOfMonth(d).AddMonths(1).AddDays(-1);
+        }
+
+        // Where the name that starts at `start` (just after a $) ends. A name is letters, digits and _, or a
+        // header in brackets, which may hold anything but ]: $Qty, $[Order Date], $2_[Order Date].
+        // The brackets stay part of the name: they tell a lookup to read a header, never a column letter.
+        public static int NameEnd(string text, int start)
+        {
+            int pos = start;
+            while (pos < text.Length && (char.IsLetterOrDigit(text[pos]) || text[pos] == '_'))
+                pos++;
+            if (pos < text.Length && text[pos] == '[' && (pos == start || text[pos - 1] == '_'))
+            {
+                int close = text.IndexOf(']', pos);
+                if (close > pos + 1)
+                    return close + 1;
+            }
+            return pos;
         }
 
         // Fixed text: only $BuiltIn names expand, unknown stays as-is.
@@ -304,7 +322,8 @@ namespace OfficeWorkAssistant.Expressions
         // FORMAT(d, "dd/MM/yyyy"). Dates also support + / - days, e.g.
         // $Today + 1, and date comparisons, e.g. $Due > $Today.
         // Text helpers: TRIM REMOVEDIGITS CLEARSYMBOLS FIRSTWORD LASTWORD UPPER LOWER PROPER
-        // LEN LEFT RIGHT MID SUBSTITUTE ISBLANK.
+        // LEN LEFT RIGHT MID SUBSTITUTE ISBLANK. ROUND(number, digits).
+        // $[Order Date] reads a header with spaces or symbols.
         public static string Validate(string expression)
         {
             if (string.IsNullOrWhiteSpace(expression))
@@ -523,6 +542,19 @@ namespace OfficeWorkAssistant.Expressions
                 }
                 return ToText(args[0]);
             }
+            if (fn == "ROUND")
+            {
+                if (args.Length != 1 && args.Length != 2)
+                    throw new InvalidOperationException("ROUND needs (number, digits).");
+                double digits = 0;
+                if (args.Length == 2 && !TryToNumber(args[1], out digits))
+                    throw new InvalidOperationException("ROUND needs a number of digits.");
+                double number;
+                // Like the operators: not a number gives a blank.
+                if (!TryToNumber(args[0], out number))
+                    return DBNull.Value;
+                return Round(number, (int)Math.Max(-15, Math.Min(15, digits)));
+            }
             if (fn == "REMOVEDIGITS" || fn == "CLEARSYMBOLS")
             {
                 if (args.Length != 1)
@@ -631,6 +663,21 @@ namespace OfficeWorkAssistant.Expressions
             throw new InvalidOperationException("Unknown function '" + name + "'.");
         }
 
+        // Rounds what Excel shows: 2.675 to 2 digits is 2.68 although its binary value is a little lower.
+        static double Round(double number, int digits)
+        {
+            // Outside this range decimal cannot hold the value, or there are no such digits left to round.
+            if (double.IsNaN(number) || Math.Abs(number) >= 1e15)
+                return number;
+            decimal value = (decimal)number;
+            if (digits >= 0)
+                return (double)Math.Round(value, digits, MidpointRounding.AwayFromZero);
+            decimal unit = 1;
+            for (var i = 0; i < -digits; i++)
+                unit *= 10;
+            return (double)(Math.Round(value / unit, 0, MidpointRounding.AwayFromZero) * unit);
+        }
+
         // A character count for LEFT / RIGHT / MID: a whole number, never below 0.
         static int Count(object value, string fn)
         {
@@ -671,6 +718,10 @@ namespace OfficeWorkAssistant.Expressions
             else if (fn == "LEFT" || fn == "RIGHT")
             {
                 if (count != 2) need = "needs (text, n)";
+            }
+            else if (fn == "ROUND")
+            {
+                if (count != 1 && count != 2) need = "needs (number, digits)";
             }
             else if (fn == "MID")
             {
@@ -1086,8 +1137,9 @@ namespace OfficeWorkAssistant.Expressions
                 {
                     _pos++;
                     int start = _pos;
-                    while (_pos < _text.Length && (char.IsLetterOrDigit(_text[_pos]) || _text[_pos] == '_'))
-                        _pos++;
+                    _pos = NameEnd(_text, start);
+                    if (_pos < _text.Length && _text[_pos] == '[' && (_pos == start || _text[_pos - 1] == '_'))
+                        throw new InvalidOperationException("Write a header with spaces as $[Order Date], with a closing ].");
                     if (_pos == start)
                         throw new InvalidOperationException("Missing name after '$'. Write $Name, $A or $1.");
                     return new ColumnNode(_text.Substring(start, _pos - start));

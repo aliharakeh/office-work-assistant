@@ -95,10 +95,35 @@ namespace OfficeWorkAssistant.Features.Pipeline
             if (node.Kind == PipelineStepKind.FillColumns)
             {
                 if (fillTargets.Count == 0) return Notice("Connect a sheet to fill.");
+                var fillSettings = node.Settings as FillColumnsSettings;
+                // Every sheet is filled like the first one, with the lookups as inputs 2, 3, ...
+                if (fillSettings != null && fillSettings.FillEach && fillTargets.Count > 1)
+                {
+                    fillTargets.RemoveRange(1, fillTargets.Count - 1);
+                    fillTargetLabels.RemoveRange(1, fillTargetLabels.Count - 1);
+                    fillTargetLabels[0] += " (and the others, one by one)";
+                }
                 fillTargets.AddRange(fillLookups);
                 fillTargetLabels.AddRange(fillLookupLabels);
                 return new FillColumnsPage(fillTargets.ConvertAll(item => item.Table), fillTargetLabels,
                     PipelineWork.Clone(node.Settings as FillColumnsSettings), r => use(r));
+            }
+            var highlight = node.Settings as HighlightSettings;
+            if (highlight != null && fillTargets.Count > 0 && inputs[0] != null)
+            {
+                // Every table of the first link is styled like its first one.
+                int extra = highlight.StyleEach ? PipelineWork.ResultItems(inputs[0]).Count - 1 : 0;
+                if (extra > 0)
+                {
+                    fillTargets.RemoveRange(1, extra);
+                    fillTargetLabels.RemoveRange(1, extra);
+                    fillTargetLabels[0] += " (and the others, one by one)";
+                }
+                if (highlight.SelfLookup)
+                {
+                    fillTargets.Add(fillTargets[0]);
+                    fillTargetLabels.Add("the same sheet again");
+                }
             }
             if (node.Kind == PipelineStepKind.Highlight && fillTargets.Count > 0)
                 return HighlightEditor(fillTargets.ConvertAll(item => item.Table), fillTargetLabels, node.Settings as HighlightSettings, use);

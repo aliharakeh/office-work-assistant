@@ -38,6 +38,9 @@ namespace OfficeWorkAssistant.Features.FillColumns
         // With a match formula: rules also run on rows that found no match (other sheets read blank, $Matched is false).
         // Older steps with match keys worked this way.
         public bool FillUnmatched { get; set; }
+        // With OutputInput 1: every connected sheet to fill is filled on its own from the lookup sheets, which are
+        // inputs 2, 3, ... for each of them. Otherwise the extra sheets are lookups too.
+        public bool FillEach { get; set; }
         public List<FillColumnsRule> Rules { get; set; }
 
         public FillColumnsSettings()

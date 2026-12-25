@@ -155,6 +155,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Features\Pipeline\GuidePage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Features\Pipeline\RunnerPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -295,6 +299,22 @@
       <DependentUpon>RunnerPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Features\Pipeline\RunnerWork.cs" />
+    <Compile Include="Features\Pipeline\GuidePage.xaml.cs">
+      <DependentUpon>GuidePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Features\Pipeline\GuidePage.Questions.cs">
+      <DependentUpon>GuidePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Features\Pipeline\GuidePage.Other.cs">
+      <DependentUpon>GuidePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Features\Pipeline\GuideWork.cs" />
+    <Compile Include="Features\Pipeline\GuideFormulas.cs" />
+    <Compile Include="Features\Pipeline\GuideFiles.cs" />
+    <Compile Include="Features\Pipeline\GuideStyles.cs" />
+    <Compile Include="Features\Pipeline\GuidePage.Style.cs">
+      <DependentUpon>GuidePage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Features\Pipeline\PipelineNodeView.cs" />
     <Compile Include="Features\Pipeline\PipelineIcons.cs" />
     <Compile Include="Features\Pipeline\PipelineStore.cs" />

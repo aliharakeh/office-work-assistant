@@ -176,6 +176,20 @@ namespace OfficeWorkAssistant.Features.Pipeline
             RefreshPipelines();
         }
 
+        // A pipeline made in Guided mode; path is its saved file, or null when it is not saved yet.
+        // False when the user kept what is on the canvas.
+        public bool Open(PipelineDefinition def, string path)
+        {
+            if (!ConfirmDiscard())
+                return false;
+            Reset(def, path);
+            if (path == null)
+                MarkDirty();
+            RefreshPipelines();
+            SetStatus("Opened the steps from Guided mode." + (path == null ? " Save to keep them." : ""));
+            return true;
+        }
+
         void New_Click(object sender, RoutedEventArgs e)
         {
             if (!ConfirmDiscard())

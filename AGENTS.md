@@ -27,7 +27,7 @@ bin\Release\OfficeWorkAssistant.exe
 
 ## Architecture
 
-The app has three modes over one code base: Builder mode (the pipeline canvas — every tool is a pipeline step, there is no Home page and no stand-alone tool page) and Run mode (a saved pipeline with only the file and folder choices a run needs). Run mode is not a second engine: it loads a pipeline, fills in paths, and runs it through `PipelineWork`. Scan mode (`Features/Scan`: `ScanPage` + `ScanWork`) is separate from pipelines: it scans pages through WIA 2.0 (late-bound COM on an STA thread; part of Windows 7) and saves them as one PDF with PDFsharp.
+The app has four modes over one code base: Guided mode (questions whose answers build a pipeline), Builder mode (the pipeline canvas — every tool is a pipeline step, there is no Home page and no stand-alone tool page) and Run mode (a saved pipeline with only the file and folder choices a run needs). Run mode is not a second engine: it loads a pipeline, fills in paths, and runs it through `PipelineWork`. Scan mode (`Features/Scan`: `ScanPage` + `ScanWork`) is separate from pipelines: it scans pages through WIA 2.0 (late-bound COM on an STA thread; part of Windows 7) and saves them as one PDF with PDFsharp.
 
 Feature-folder layout (classic `.csproj`, no SDK globbing — every file needs an explicit entry):
 
@@ -38,7 +38,9 @@ Views/
 Features/
   Pipeline/              -> Builder mode: the main page, canvas, saved pipelines (PipelineStore), running (PipelineWork);
                             Run mode: RunnerPage.xaml(.cs) (the saved pipelines as user-friendly items),
-                            RunnerWork.cs (its pure logic)
+                            RunnerWork.cs (its pure logic);
+                            Guided mode: GuidePage.xaml(.cs) + GuidePage.Questions.cs + GuidePage.Other.cs, GuideWork.cs, GuideFormulas.cs,
+                            GuideFiles.cs (several files, lookups and comparisons), GuideStyles.cs + GuidePage.Style.cs (highlight, format, chart)
   <Name>/                -> namespace OfficeWorkAssistant.Features.<Name>
     <Name>Page.xaml(.cs)    step editor (UserControl)
     <Name>Work.cs           pure logic, no WPF
@@ -54,12 +56,12 @@ Expressions/             -> namespace OfficeWorkAssistant.Expressions  (shared f
                             RowMatcher, Find files and Merge folders without changing results)
 ```
 
-- `MainWindow` has a Builder / Run / Scan mode switch and shows `PipelinePage`, `RunnerPage` or `ScanPage` in its `Frame`; it asks the pipeline page and the scan page (`CanClose`) before closing. Step editors are `UserControl`s hosted in the pipeline page's right-hand sidebar (`PipelinePage.Steps.cs`): one tab per branch (a last step plus every step feeding it), one section per step, all editors visible at once; only the Formula guide is navigated to, and goes back with `NavigationService.GoBack()`.
+- `MainWindow` has a Guided / Builder / Run / Scan mode switch and shows `GuidePage`, `PipelinePage`, `RunnerPage` or `ScanPage` in its `Frame`; it asks the guided, pipeline and scan pages (`CanClose`) before closing. Step editors are `UserControl`s hosted in the pipeline page's right-hand sidebar (`PipelinePage.Steps.cs`): one tab per branch (a last step plus every step feeding it), one section per step, all editors visible at once; only the Formula guide is navigated to, and goes back with `NavigationService.GoBack()`.
 - `Features/<Name>/` holds one self-contained step: the editor control plus `<Name>Work.cs`. `FileOps` holds several file steps (List / set / map, List folder, Find files, File action), and `SplitCombine` holds Split column and Combine columns. `FormulaGuide` is a help page, not a step.
 - Data passes as `DataTable` with `object` columns; the real header is `DataColumn.Caption` (use `ExcelFile.Header` / `ExcelFile.FindColumn` / `ExcelFile.AddColumn`).
 - Namespaces must match folders: `OfficeWorkAssistant.Views`, `OfficeWorkAssistant.Features.<Name>`. XAML `x:Class` must match the code-behind namespace.
 - `App.xaml` `StartupUri` is `Views\MainWindow.xaml`.
-- Saved pipelines are `<name>.xml` in `Documents\Office Work Assistant\Pipelines` (`PipelineStore`). The file name is the pipeline name; there is no save dialog.
+- Saved pipelines are `<name>.xml` in `Documents\Office Work Assistant\Pipelines` (`PipelineStore`). The file name is the pipeline name; there is no save dialog. `order.txt` beside them holds the order Run mode shows them in.
 
 ## Pipeline and steps
 
@@ -94,3 +96,5 @@ Rules:
 - Run mode lives in `Features/Pipeline` too (`RunnerPage` + `RunnerWork`). `PipelineStepEditor` shares the feature editors and column conversions with Builder mode. A pipeline with no Save file, Save text / JSON, File action or Merge folders step has nothing to run, so Run mode says so.
 - `RunnerWork` changes only the pipeline it loaded in memory, for that one run. It must never save a pipeline file, so a run never writes back the choices the user made.
 - Each step has a `ShowInRunMode` checkbox in Builder mode, defaulting to false for every kind. Checked steps expose all their settings in Run mode; unchecked steps execute with saved settings and show no editable section. Run mode uses the shared feature editors against real upstream preview data, and applies settings only to its in-memory pipeline. Preparing an editor must never perform disk actions or write outputs. A missing panel flag defaults to false; explicitly saved choices are preserved.
+- Guided mode lives in `Features/Pipeline` too. A `GuideTask` holds answers, `GuideWork.Settings` turns them into one step's settings (columns by name, as a pipeline stores them), and `GuideSession` runs every position through `PipelineWork.Run` for the preview. It never writes to disk except for Run now and Save. `GuideTask.Advanced` holds settings made in the full step editor and replaces the answers. `GuideSource` is what it starts from (one file, picked files, a folder). An answer becomes a list of `GuideStep`s; Lookup, Compare and AddRows (`GuideFiles.cs`, questions in `GuidePage.Other.cs`) take several, with their own Load step. `GuideFiles.Joint` puts both files side by side so conditions and calculations can use either; its columns carry their `$1_` / `$2_` reference. With one result per file (`GuideSource.PerFile`) a position holds a batch: read it through `GuideSession.View` or `PipelineWork.ResultItems`, and fill with `FillColumnsSettings.FillEach`, because a match formula otherwise fills only the first table. Highlight has the same option (`HighlightSettings.StyleEach`), and `SelfLookup` matches a sheet with itself. Style tasks (`GuideStyles.IsStyle`) stay after every other task: insert with `GuideSession.PlaceFor`, move only when `CanMove`. A new task kind touches `GuideTaskKind`, `GuideWork` (`StepKind`, `Check`, `Settings`, `TaskLabel`, `TaskHint`, `Describe`) and `GuidePage.Questions.cs`.
+- Generated formulas name columns with `ExcelColumns.FormulaRef` (`$Qty`, `$[Order Date]`), never by letter when a header can do it, so they survive moved columns. `$[Header]` reaches lookups with its brackets on; `ExcelFile.FindColumn` resolves it. Read names in formula text with `ExpressionEngine.NameEnd`, not a private loop.

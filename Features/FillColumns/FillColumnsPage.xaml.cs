@@ -94,6 +94,8 @@ namespace OfficeWorkAssistant.Features.FillColumns
                 MatchAll = keepLegacy ? _settings.MatchAll : true,
                 LastMatch = LastMatch.IsChecked == true,
                 FillUnmatched = FillUnmatched.IsChecked == true,
+                // There is one sheet to fill in the editor then; the others are handled like it.
+                FillEach = _settings.FillEach && OutputSheet.SelectedIndex == 0,
                 Rules = new List<FillColumnsRule>(_rules)
             };
             _settings = updated;

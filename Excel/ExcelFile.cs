@@ -298,7 +298,7 @@ namespace OfficeWorkAssistant.Excel
             if (top == 1)
             {
                 for (var c = 0; c < table.Columns.Count; c++)
-                    ws.Cell(1, c + 1).Value = RealHeader(table.Columns[c]);
+                    SetText(ws.Cell(1, c + 1), RealHeader(table.Columns[c]));
             }
 
             for (var r = 0; r < table.Rows.Count; r++)
@@ -328,14 +328,29 @@ namespace OfficeWorkAssistant.Excel
                         ws.Cell(row, c + 1).Value = (double)(long)v;
                     else if (v is decimal)
                         ws.Cell(row, c + 1).Value = (double)(decimal)v;
+                    else if (v is TimeSpan)
+                        ws.Cell(row, c + 1).Value = (TimeSpan)v;
+                    else if (v is short || v is byte || v is uint || v is ulong || v is ushort || v is sbyte)
+                        ws.Cell(row, c + 1).Value = Convert.ToDouble(v, CultureInfo.InvariantCulture);
                     else
-                        ws.Cell(row, c + 1).Value = Convert.ToString(v, CultureInfo.InvariantCulture);
+                        SetText(ws.Cell(row, c + 1), Convert.ToString(v, CultureInfo.InvariantCulture));
                 }
             }
 
             var style = GetStyle(table);
             if (style != null)
                 WriteStyle(ws, table, style, top);
+        }
+
+        // Text is written as text. Assigning it to Value would let ClosedXML guess: "007" became 7, and "4, 6"
+        // or "2026-01" a date. An empty text leaves the cell empty.
+        static void SetText(IXLCell cell, string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+            if (text.Length > 32767)
+                throw new InvalidOperationException("Cell " + cell.Address + " holds more text than Excel allows (32,767 characters).");
+            cell.SetValue<string>(text);
         }
 
         static bool HasRealHeader(DataTable table)
@@ -629,6 +644,7 @@ namespace OfficeWorkAssistant.Excel
 
         // An id (ColumnName) or header. Real headers win over made-up letter names, and an
         // old "Column3" still finds the 3rd column when that one has no real header.
+        // "[Order Date]", as formulas write it, looks for that exact header before any id.
         public static DataColumn FindColumn(DataTable table, string name)
         {
             if (table == null || string.IsNullOrEmpty(name))
@@ -652,6 +668,16 @@ namespace OfficeWorkAssistant.Excel
                 int.TryParse(name.Substring(6), NumberStyles.None, CultureInfo.InvariantCulture, out number) &&
                 number >= 1 && number <= table.Columns.Count && RealHeader(table.Columns[number - 1]).Length == 0)
                 return table.Columns[number - 1];
+            if (name.Length > 2 && name[0] == '[' && name[name.Length - 1] == ']')
+            {
+                string header = name.Substring(1, name.Length - 2).Trim();
+                foreach (DataColumn col in table.Columns)
+                {
+                    if (!IsGeneratedHeader(col) && string.Equals(Header(col).Trim(), header, StringComparison.OrdinalIgnoreCase))
+                        return col;
+                }
+                return FindColumn(table, header);
+            }
             return null;
         }
 

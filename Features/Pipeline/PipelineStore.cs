@@ -24,11 +24,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
     {
         static readonly char[] Illegal = System.IO.Path.GetInvalidFileNameChars();
 
+        static string _folder;
+
+        // Only tests set it, to leave the real pipelines alone.
         public static string Folder
         {
+            set { _folder = value; }
             get
             {
-                return System.IO.Path.Combine(System.IO.Path.Combine(
+                return _folder ?? System.IO.Path.Combine(System.IO.Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Office Work Assistant"), "Pipelines");
             }
         }
@@ -50,6 +54,51 @@ namespace OfficeWorkAssistant.Features.Pipeline
             }
             list.Sort((a, b) => b.Modified.CompareTo(a.Modified));
             return list;
+        }
+
+        // One pipeline name per line, in the order Run mode shows them.
+        static string OrderPath
+        {
+            get { return System.IO.Path.Combine(Folder, "order.txt"); }
+        }
+
+        // The order chosen in Run mode. Pipelines saved since come first, newest first.
+        public static List<SavedPipeline> ListInOrder()
+        {
+            return Arrange(List(), ReadOrder());
+        }
+
+        public static List<SavedPipeline> Arrange(List<SavedPipeline> saved, IList<string> names)
+        {
+            var ordered = new List<SavedPipeline>(saved);
+            foreach (var name in names)
+            {
+                var one = ordered.Find(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (one == null)
+                    continue;
+                ordered.Remove(one);
+                ordered.Add(one);
+            }
+            return ordered;
+        }
+
+        static string[] ReadOrder()
+        {
+            try
+            {
+                return File.Exists(OrderPath) ? File.ReadAllLines(OrderPath) : new string[0];
+            }
+            catch (IOException)
+            {
+                // Only the order is lost, not a pipeline.
+                return new string[0];
+            }
+        }
+
+        public static void SaveOrder(IList<string> names)
+        {
+            Directory.CreateDirectory(Folder);
+            File.WriteAllLines(OrderPath, names);
         }
 
         public static string CheckName(string name)
@@ -87,7 +136,17 @@ namespace OfficeWorkAssistant.Features.Pipeline
             File.Move(temp, path);
             if (!string.IsNullOrEmpty(oldPath) && !string.Equals(System.IO.Path.GetFullPath(oldPath), System.IO.Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(oldPath))
+            {
                 File.Delete(oldPath);
+                // A renamed pipeline keeps its place in Run mode.
+                var order = ReadOrder();
+                int at = Array.FindIndex(order, n => string.Equals(n, System.IO.Path.GetFileNameWithoutExtension(oldPath), StringComparison.OrdinalIgnoreCase));
+                if (at >= 0)
+                {
+                    order[at] = def.Name;
+                    SaveOrder(order);
+                }
+            }
             return path;
         }
 

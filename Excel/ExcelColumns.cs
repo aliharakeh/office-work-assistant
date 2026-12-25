@@ -164,6 +164,32 @@ namespace OfficeWorkAssistant.Excel
                 return Letter(index);
             return header;
         }
+
+        // A name that finds this column again wherever it moves: its header, or its id when an earlier
+        // column has the same header.
+        public static string StableName(DataTable table, int index)
+        {
+            string header = ExcelFile.Header(table.Columns[index]).Trim();
+            if (header.Length > 0 && ReferenceEquals(ExcelFile.FindColumn(table, "[" + header + "]"), table.Columns[index]))
+                return header;
+            return table.Columns[index].ColumnName;
+        }
+
+        // The whole reference for a formula, by header whenever possible: $Qty, $[Order Date]. Unlike FormulaName
+        // it keeps working when columns move. Only a column no header can point to is written as its letter.
+        public static string FormulaRef(DataTable table, int index)
+        {
+            if (ExcelFile.IsGeneratedHeader(table.Columns[index]))
+                return "$" + Letter(index);
+            string name = StableName(table, index);
+            object builtIn;
+            if (string.Equals(FormulaName(table, index), name, StringComparison.Ordinal) && name.Length > 1 &&
+                !string.Equals(name, "Value", StringComparison.OrdinalIgnoreCase) && !ExpressionEngine.TryGetVariable(name, out builtIn))
+                return "$" + name;
+            if (name.IndexOf(']') < 0 && ReferenceEquals(ExcelFile.FindColumn(table, "[" + name + "]"), table.Columns[index]))
+                return "$[" + name + "]";
+            return "$" + Letter(index);
+        }
     }
 
     // Resolves $names in a formula against one row: $A by letter, $Qty by header, $Today and

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.IO;
 using System.Xml.Serialization;
 using OfficeWorkAssistant.Excel;
@@ -95,6 +96,29 @@ namespace OfficeWorkAssistant.Features.Templates
         static string ExpandFixed(string fixedValue)
         {
             return ExpressionEngine.ExpandVariables(fixedValue);
+        }
+
+        // A fixed value counts as if typed into Excel: 5 is a number, 25/12/2026 and $Today are dates, true is a
+        // logical value. Everything else, and codes such as 007, is text.
+        static object FixedValue(string fixedValue)
+        {
+            string text = (fixedValue ?? "").Trim();
+            object builtIn;
+            if (text.Length > 1 && text[0] == '$' && TryGetVariable(text.Substring(1), out builtIn))
+                return builtIn;
+            string digits = text.TrimStart('-');
+            double number;
+            // More than 15 digits would be rounded.
+            if (digits.Length > 0 && digits.Length <= 15 && !(digits.Length > 1 && digits[0] == '0' && char.IsDigit(digits[1])) &&
+                double.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out number) && text[0] != '+')
+                return number;
+            DateTime date;
+            if (DateTime.TryParseExact(text, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+                return date;
+            bool flag;
+            if (bool.TryParse(text, out flag))
+                return flag;
+            return ExpandFixed(fixedValue);
         }
 
         static string FormatScalar(object value)
@@ -223,6 +247,7 @@ namespace OfficeWorkAssistant.Features.Templates
                 for (var i = 0; i < template.Columns.Count; i++)
                     dest[d + i] = Evaluate(template.Columns[i], source, row);
                 output.Rows.Add(dest);
+                SheetOrigin.CopyRow(row, dest);
             }
 
             return output;
@@ -381,7 +406,7 @@ namespace OfficeWorkAssistant.Features.Templates
         static object Evaluate(TemplateColumn col, DataTable source, DataRow row)
         {
             if (col.Kind == TemplateColumnKind.Fixed)
-                return ExpandFixed(col.FixedValue);
+                return FixedValue(col.FixedValue);
 
             if (col.Kind == TemplateColumnKind.Copy)
                 return CopyValue(source, row, col.SourceColumn);

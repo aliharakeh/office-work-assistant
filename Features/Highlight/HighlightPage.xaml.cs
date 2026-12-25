@@ -20,6 +20,10 @@ namespace OfficeWorkAssistant.Features.Highlight
         // 1, 2, ... = the sheet styled; 0 = every input styled on its own.
         int _output;
 
+        // Not edited here, only kept.
+        readonly bool _styleEach;
+        readonly bool _selfLookup;
+
         public HighlightPage(IList<DataTable> inputs, IList<string> labels, HighlightSettings settings, Action<HighlightSettings> use)
         {
             InitializeComponent();
@@ -27,6 +31,8 @@ namespace OfficeWorkAssistant.Features.Highlight
             _labels = labels;
             _use = use;
             var s = settings ?? new HighlightSettings { OutputInput = 1 };
+            _styleEach = s.StyleEach;
+            _selfLookup = s.SelfLookup;
             InputInfo.Text = (inputs.Count == 1 ? labels[0] + " - c" : "C") + "olours show in the result below and are written by the Save step. " +
                 "Put this step right before Save: most other steps drop the colours.";
             if (s.Rules != null)
@@ -85,7 +91,9 @@ namespace OfficeWorkAssistant.Features.Highlight
             {
                 OutputInput = _output,
                 MatchFormula = _output == 0 || _inputs.Count == 1 || formula.Length == 0 ? null : formula,
-                LastMatch = _output > 0 && _inputs.Count > 1 && LastMatch.IsChecked == true
+                LastMatch = _output > 0 && _inputs.Count > 1 && LastMatch.IsChecked == true,
+                StyleEach = _styleEach && _output == 1,
+                SelfLookup = _selfLookup && _output == 1
             };
             s.Rules.AddRange(_rules);
             return s;

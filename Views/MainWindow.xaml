@@ -12,7 +12,7 @@
         </Style>
     </Window.Resources>
     <DockPanel>
-        <!-- The ways to use the app: build a pipeline, run a saved one, or scan pages to a PDF. -->
+        <!-- The ways to use the app: answer questions to get a pipeline, build one, run a saved one, or scan pages to a PDF. -->
         <Border DockPanel.Dock="Top" Background="#ECEFF1" BorderBrush="#DDE3E8" BorderThickness="0,0,0,1" Padding="10,6">
             <DockPanel LastChildFill="True">
                 <TextBlock x:Name="ModeHint" DockPanel.Dock="Right" Foreground="#607D8B" FontSize="11"
@@ -20,6 +20,9 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="Office Work Assistant" Foreground="#37474F" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="0,0,14,0" />
+                    <RadioButton x:Name="GuidedMode" Content="Guided" GroupName="Mode" Style="{StaticResource ModeButton}"
+                                 Checked="Mode_Checked"
+                                 ToolTip="Answer questions about what you want done, and the pipeline is built for you." />
                     <RadioButton x:Name="BuilderMode" Content="Builder" GroupName="Mode" Style="{StaticResource ModeButton}"
                                  Checked="Mode_Checked"
                                  ToolTip="Build and edit pipelines: add steps, connect them, and fill in their settings." />

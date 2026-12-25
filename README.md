@@ -1,10 +1,46 @@
 # Office Work Assistant
 
-A WPF desktop app for Windows 7 SP1 and later, built on .NET Framework 4.8. It has three modes: **Builder**, where you chain steps (load Excel files, filter, compare, fill, find files, copy, move, delete) into a pipeline and save it, and **Run**, where someone else picks that saved pipeline, points it at this month's files and runs it, and **Scan**, which scans pages from a connected scanner into one PDF. Everything runs locally. Run preview never changes anything on disk, and file changes happen only when you click Run and save files and confirm.
+A WPF desktop app for Windows 7 SP1 and later, built on .NET Framework 4.8. It has four modes: **Guided**, where you answer questions by clicking and the pipeline is built for you, **Builder**, where you chain steps (load Excel files, filter, compare, fill, find files, copy, move, delete) into a pipeline and save it, and **Run**, where someone else picks that saved pipeline, points it at this month's files and runs it, and **Scan**, which scans pages from a connected scanner into one PDF. Everything runs locally. Run preview never changes anything on disk, and file changes happen only when you click Run and save files and confirm.
 
 ## Modes
 
-A switch at the top of the window moves between them: **Builder** to make pipelines, **Run** to run one, **Scan** to scan paper to a PDF. The app opens in Run mode, ready for the person who just needs this month's result.
+A switch at the top of the window moves between them: **Guided** to get a pipeline by answering questions, **Builder** to make pipelines, **Run** to run one, **Scan** to scan paper to a PDF. The app opens in Run mode, ready for the person who just needs this month's result.
+
+### Guided mode
+
+Guided mode builds a pipeline from answers, so you do not need to know the steps or write formulas. Choose your Excel files, pick what you want to do, and answer a few questions by clicking. The result shows below as you go, worked out on your own data, and nothing is written until you run it.
+
+Start from:
+
+- **One Excel file.**
+- **Several Excel files**, or **All Excel files in a folder**. Either do the same work on each file, which gives one result per file, or put all their rows into one table, with a column that names the file. Read the first sheet, a named one or every sheet. The preview shows all files together, and a file that lacks a column you use is named.
+- **Two Excel files**, to fill one from the other, add rows or compare. **Swap the two files** turns them around.
+
+You can add as many of these as you like, change, reorder or remove them later:
+
+- keep or remove rows: the tests fit the column (its own values as ticks, more or less than for numbers, today / this month / the last 7 days for dates), all or any of them, or against another column
+- sort, choose, reorder and rename columns
+- clean up text, handle duplicates, split a column, join columns
+- add a calculated column: math and percentages with rounding, dates, text, if / then / else, or your own formula
+- fill columns from another file (or another sheet): any number of columns, new or already here, each with a value, total, average, smallest, largest, count or list of the matching rows, or a calculation with columns of both files. Each can depend on a condition on either file, fill only empty cells, and show a text when nothing matches. Rows without a match can be removed, and rows only the other file has can be added
+- add rows from another file: all of them, or only the ones not here yet, with columns joined by name or as you choose
+- compare with another file: all differences in one list, marked as changed or only in one of the files, or just the changed, missing, extra or common rows. Columns can have different names, small number differences can be ignored, and the difference can be shown
+
+Rows of two files belong together when chosen columns are the same (ignoring case and spaces around them), the same apart from symbols, the same number, or one contains, starts with, or is at least or at most the other. Use several pairs (all, or any one of them), go row by row, or write a formula. A blank never matches. The page says how many rows have a match.
+
+How the result looks, always done last:
+
+- colour rows or cells: when conditions are true, cell by cell, a colour for each value, repeated values, or your own formula. With another file too: rows it does not have, has, or has several times, cells whose values differ, and conditions on its columns. A look can be a fill, text colour, bold and other fonts, border, alignment and number format
+- format the sheet: header, stripes, borders, widths, number formats, frozen rows and columns, filter buttons, single columns
+- add a column, bar, line or pie chart
+
+Colours, formats and charts need a new file or a new sheet; the original sheet does not take them.
+
+**Full editor...** opens the step's complete editor for anything the questions do not cover. When a change makes a later step impossible, for example because its column is gone, that step is marked on the left with the reason.
+
+The result goes to a new file, a new sheet, or back into the original sheet. With one result per file it goes to a new file each (`result-January.xlsx`) or back into each original. On the last page you can run it at once, save it for Run mode (and tick what may be changed there each time), or open it in Builder. Saved pipelines are ordinary pipelines. Guided mode cannot reopen a saved pipeline yet: change it in Builder.
+
+If the files change every time, start from a folder: Run mode then only asks for the folder, while a list of picked files is typed there. For groups and totals, file actions and PDFs, use Builder.
 
 ### Builder mode
 
@@ -12,7 +48,7 @@ This is the pipeline canvas and everything around it: steps, the Steps sidebar, 
 
 ### Run mode
 
-Run mode is for the person who just runs a saved pipeline, not the person who builds it. The saved pipelines are cards on the left, each with its name, when it was last saved, and a plain-language headline such as "5 steps - 2 inputs - 1 output". Pick one and the form on the right shows only what you have to decide: the Excel file or folder each step reads, the output file each step writes and the destination folder of a Copy or Move, and one plain sentence per step saying what it does.
+Run mode is for the person who just runs a saved pipeline, not the person who builds it. The saved pipelines are cards on the left, each with its name, when it was last saved, and a plain-language headline such as "5 steps - 2 inputs - 1 output". **Up**, **Down** and **Delete** on a card put the list in your own order or move a pipeline to the Recycle Bin, whichever mode it was made in. Pick one and the form on the right shows only what you have to decide: the Excel file or folder each step reads, the output file each step writes and the destination folder of a Copy or Move, and one plain sentence per step saying what it does.
 
 Every step has a **Show in Run panel** checkbox in Builder mode. Checked steps show a section in Run mode with any file choices and an **Edit step settings...** button, which opens the same editor used in Builder mode. All settings can be changed, including columns, formulas, matching rules, sorting, styles and headers. Apply to step uses the changes for this run; closing the editor without applying cancels them. Unchecked steps run with their saved settings and have no editable section. The checkbox defaults to unchecked for every step. A missing setting also defaults to unchecked; explicitly saved choices are preserved. Nothing in Run mode saves changes back to the pipeline. **Check** runs every step and changes nothing on disk; **Run** asks you to confirm replacements and file actions before doing the work, and **Open output folder** opens where the results went.
 
@@ -67,7 +103,7 @@ In Run mode, a Load folder step without a connected file list asks for its folde
 - Add any number of sort keys, each ascending or descending, and move them up or down to set priority. Ties keep the original row order.
 
 ### Add columns
-Keep all source columns, or tick only the ones you want, and add extra columns. An extra column can be a fixed value, a copy of a column, combined text (`$A $B`), math (`$A * $B`, `ADDDAYS($Today, 7)`) or a condition (`IF($A > 10, "Big", "Small")`). **Add column** opens a window for one column; the step lists each added column with **Edit** and **Remove**.
+Keep all source columns, or tick only the ones you want, and add extra columns. An extra column can be a fixed value (`5` is a number and `$Today` a date, as if typed into Excel; `007` stays text), a copy of a column, combined text (`$A $B`), math (`$A * $B`, `ADDDAYS($Today, 7)`) or a condition (`IF($A > 10, "Big", "Small")`). **Add column** opens a window for one column; the step lists each added column with **Edit** and **Remove**.
 ### Compare A/B
 Two inputs, A and B.
 - Match rules compare a formula on A with a formula on B, using `==`, `!=`, `>`, `>=`, `<` or `<=`. A column can be split on a separator, and its parts compared as `$1`, `$2` and so on. **Add** opens a window for one rule; the step lists each rule with **Edit** and **Remove**.
@@ -229,11 +265,11 @@ To find files that are not in the Excel list, link List folder to Compare A/B as
 ## Formulas
 Every step shares one formula language.
 
-Columns are `$A`, `$B`, `$C`, the first, second and third column of the sheet. Split values add `$1`, `$2` for the parts.
+Columns are `$A`, `$B`, `$C`, the first, second and third column of the sheet. Split values add `$1`, `$2` for the parts. A header works too: `$Qty`, or in brackets when it has spaces or symbols: `$[Order Date]`, and `$2_[Order Date]` for another input. A bracketed name is always a header, never a column letter or a built-in name, so it keeps working when columns move.
 
 Operators: `+ - * / ^`, `&` to glue text together, `== != > >= < <=`, `&& || !`, and `IF(condition, then, else)`.
 
-Functions: `TODAY()`, `NOW()`, `DATE()`, `YEAR()`, `MONTH()`, `DAY()`, `WEEKDAY()`, `ADDDAYS()`, `ADDWEEKS()`, `ADDMONTHS()`, `ADDYEARS()`, `STARTOFWEEK()`, `ENDOFWEEK()`, `STARTOFMONTH()`, `ENDOFMONTH()`, `FORMAT(date, fmt)`, `TRIM()`, `REMOVEDIGITS()`, `CLEARSYMBOLS()`, `FIRSTWORD()`, `LASTWORD()`, `CONTAINS()`, `STARTSWITH()`, `ENDSWITH()`, `UPPER()`, `LOWER()`, `PROPER()`, `LEN()`, `LEFT(text, n)`, `RIGHT(text, n)`, `MID(text, start, n)`, `SUBSTITUTE(text, old, new)`, `ISBLANK()`.
+Functions: `TODAY()`, `NOW()`, `DATE()`, `YEAR()`, `MONTH()`, `DAY()`, `WEEKDAY()`, `ADDDAYS()`, `ADDWEEKS()`, `ADDMONTHS()`, `ADDYEARS()`, `STARTOFWEEK()`, `ENDOFWEEK()`, `STARTOFMONTH()`, `ENDOFMONTH()`, `FORMAT(date, fmt)`, `ROUND(number, digits)`, `TRIM()`, `REMOVEDIGITS()`, `CLEARSYMBOLS()`, `FIRSTWORD()`, `LASTWORD()`, `CONTAINS()`, `STARTSWITH()`, `ENDSWITH()`, `UPPER()`, `LOWER()`, `PROPER()`, `LEN()`, `LEFT(text, n)`, `RIGHT(text, n)`, `MID(text, start, n)`, `SUBSTITUTE(text, old, new)`, `ISBLANK()`.
 
 Date variables: `$Today`, `$Yesterday`, `$Tomorrow`, `$WeekAgo`, `$WeekLater`, `$MonthAgo`, `$MonthLater`, `$StartOfWeek`, `$EndOfWeek`, `$StartOfMonth`, `$EndOfMonth`, `$StartOfYear`, `$EndOfYear`, `$CurrentYear`, `$CurrentMonth`, `$CurrentDay`, `$Now`, plus the start and end of next and previous week and month.
 
@@ -249,6 +285,7 @@ Each step editor has a Variables button that lists every variable with the value
 
 - Windows 7 SP1 or later
 - .NET Framework 4.8 runtime. No SDK is needed to run the app.
+- Text is saved as text: a code such as `007`, or `2026-01`, is never turned into a number or a date. To turn numbers stored as text into numbers, use **Clean text**.
 - Excel support covers `.xlsx` only, for both reading and writing. A `.xls` file renamed to `.xlsx` will not open.
 
 ## Build and run
@@ -295,6 +332,14 @@ powershell -NoProfile -File Tests\RunAnalysisTests.ps1
 ```
 
 They cover reading a folder (patterns, lock files, extra columns, common columns, every sheet, a file list input, broken files and missing sheets), stacked and per-file results reaching Save, grouping with every kind of rule and formula columns, summaries with splits, sorting, top N, totals and column profiles, charts written into new files and new sheets (validated against the Open XML schema), chart sheet name checks, Update mode refusing charts, and settings surviving the pipeline XML.
+
+The Guided mode smoke checks can be run after building Release.
+
+```
+powershell -NoProfile -File Tests\RunGuideTests.ps1
+```
+
+They cover `$[Header]` names and `ROUND`, every condition and calculation Guided mode can make, a full set of answers saved, loaded and run on a file with moved columns, updating the original sheet, several files handled one by one or together, every lookup and comparison, which cells every highlight rule colours, and clicking through the page. `-Pictures <folder>` also saves pictures of the page.
 
 The Run mode smoke checks can be run after building Release.
 

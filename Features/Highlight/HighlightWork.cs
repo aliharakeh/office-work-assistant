@@ -55,6 +55,11 @@ namespace OfficeWorkAssistant.Features.Highlight
         public string MatchFormula { get; set; }
         // Use the last matching rows instead of the first.
         public bool LastMatch { get; set; }
+        // With OutputInput 1: every table of the first link is styled on its own, the sheets of the other links
+        // being inputs 2, 3, ... for each. Otherwise the extra tables are lookups too.
+        public bool StyleEach { get; set; }
+        // The styled sheet is also the last input, so rules can look for its other rows ($MatchCount2 > 1).
+        public bool SelfLookup { get; set; }
         public List<HighlightRule> Rules { get; set; }
 
         public HighlightSettings()

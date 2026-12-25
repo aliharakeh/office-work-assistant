@@ -73,7 +73,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
             var saved = RefreshList();
             // Pick up where the user left off: the pipeline saved most recently.
             if (_openPath == null && saved.Count > 0)
-                OpenSaved(saved[0]);
+            {
+                var latest = saved[0];
+                foreach (var one in saved)
+                    if (one.Modified > latest.Modified)
+                        latest = one;
+                OpenSaved(latest);
+            }
         }
 
         // Reads the pipelines folder again and shows one card per saved pipeline; returns what
@@ -85,7 +91,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             List<SavedPipeline> saved;
             try
             {
-                saved = PipelineStore.List();
+                saved = PipelineStore.ListInOrder();
             }
             catch (Exception ex)
             {
@@ -93,9 +99,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 SetStatus("Could not read the pipelines folder: " + ex.Message);
             }
             NoPipelines.Visibility = saved.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var one in saved)
+            for (var i = 0; i < saved.Count; i++)
             {
-                var card = Card(one);
+                var one = saved[i];
+                var card = Card(one, saved, i);
                 Cards.Items.Add(card);
                 if (IsOpen(one.Path))
                     _openCard = card;
@@ -109,7 +116,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return saved;
         }
 
-        Border Card(SavedPipeline saved)
+        Border Card(SavedPipeline saved, List<SavedPipeline> all, int index)
         {
             var panel = new StackPanel();
             panel.Children.Add(new TextBlock { Text = saved.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -122,6 +129,11 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 0)
             });
+            var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            tools.Children.Add(CardButton("Up", "Move this pipeline up in the list.", index > 0, () => MoveSaved(all, index, -1)));
+            tools.Children.Add(CardButton("Down", "Move this pipeline down in the list.", index < all.Count - 1, () => MoveSaved(all, index, 1)));
+            tools.Children.Add(CardButton("Delete", "Move this pipeline to the Recycle Bin.", true, () => DeleteSaved(saved)));
+            panel.Children.Add(tools);
 
             var card = new Border
             {
@@ -139,6 +151,57 @@ namespace OfficeWorkAssistant.Features.Pipeline
             card.MouseLeftButtonDown += (s, e) => OpenSaved(saved);
             PaintCard(card);
             return card;
+        }
+
+        Button CardButton(string text, string tip, bool enabled, Action click)
+        {
+            var button = new Button { Content = text, ToolTip = tip, IsEnabled = enabled, Style = (Style)FindResource("SmallButton"), Cursor = Cursors.Arrow };
+            button.Click += (s, e) => click();
+            return button;
+        }
+
+        void MoveSaved(List<SavedPipeline> all, int index, int by)
+        {
+            var names = all.ConvertAll(p => p.Name);
+            var name = names[index];
+            names.RemoveAt(index);
+            names.Insert(index + by, name);
+            try
+            {
+                PipelineStore.SaveOrder(names);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Could not keep the new order: " + ex.Message);
+                return;
+            }
+            RefreshList();
+            SetStatus("Moved " + name + (by < 0 ? " up." : " down."));
+        }
+
+        void DeleteSaved(SavedPipeline saved)
+        {
+            if (MessageBox.Show(Window.GetWindow(this), "Move the pipeline \"" + saved.Name + "\" to the Recycle Bin?\n\nYour Excel files are not touched.",
+                    "Delete pipeline", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                RemoveSaved(saved);
+        }
+
+        void RemoveSaved(SavedPipeline saved)
+        {
+            try
+            {
+                if (File.Exists(saved.Path))
+                    PipelineStore.Delete(saved.Path);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Could not delete " + saved.Name + ": " + ex.Message);
+                return;
+            }
+            if (IsOpen(saved.Path))
+                ClearForm();
+            RefreshList();
+            SetStatus("Moved " + saved.Name + " to the Recycle Bin.");
         }
 
         // "5 steps - 2 inputs - 1 output". A pipeline that cannot be read says so instead.
