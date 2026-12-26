@@ -13,8 +13,10 @@ using OfficeWorkAssistant.Features.Chart;
 using OfficeWorkAssistant.Features.CleanText;
 using OfficeWorkAssistant.Features.FilterSort;
 using OfficeWorkAssistant.Features.FormatSheet;
+using OfficeWorkAssistant.Features.GroupRows;
 using OfficeWorkAssistant.Features.RemoveDuplicates;
 using OfficeWorkAssistant.Features.SplitCombine;
+using OfficeWorkAssistant.Features.Summarize;
 using OfficeWorkAssistant.Features.Templates;
 using SortKey = OfficeWorkAssistant.Features.FilterSort.SortKey;
 
@@ -35,7 +37,20 @@ namespace OfficeWorkAssistant.Features.Pipeline
         AddRows,
         Highlight,
         Format,
-        Chart
+        Chart,
+        Summarize,
+        Group
+    }
+
+    // A date column grouped by more than its days.
+    public enum GuidePeriod
+    {
+        None,
+        Week,
+        Month,
+        Quarter,
+        Year,
+        Weekday
     }
 
     public enum GuideColumnType
@@ -95,6 +110,17 @@ namespace OfficeWorkAssistant.Features.Pipeline
         public FormatSheetSettings Format { get; set; }
         public ChartSettings Chart { get; set; }
 
+        // Summarize: totals per value of Summary.GroupBy, or per period of its dates.
+        public SummarizeSettings Summary { get; set; }
+        public GuidePeriod Period { get; set; }
+        // Group: one row per key. With PickBy the whole row with its largest (or smallest) value stays.
+        public GroupRowsSettings Group { get; set; }
+        public string PickBy { get; set; }
+        public bool PickSmallest { get; set; }
+
+        // The ready-made option (GuideCatalog) this came from; blank once every question is shown.
+        public string Recipe { get; set; }
+
         // The person running the pipeline later may change this step.
         public bool ShowInRunMode { get; set; }
 
@@ -125,6 +151,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
             Marks = new List<GuideMark>();
             Format = new FormatSheetSettings();
             Chart = new ChartSettings();
+            Summary = new SummarizeSettings();
+            Group = new GroupRowsSettings { CountHeader = "" };
+            PickBy = "";
+            Recipe = "";
         }
 
         public GuideTask Copy()
@@ -152,6 +182,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideTaskKind.Combine: return PipelineStepKind.CombineColumns;
                 case GuideTaskKind.Format: return PipelineStepKind.FormatSheet;
                 case GuideTaskKind.Chart: return PipelineStepKind.Chart;
+                case GuideTaskKind.Summarize: return PipelineStepKind.Summarize;
+                case GuideTaskKind.Group: return PipelineStepKind.GroupRows;
                 default: throw new InvalidOperationException("This answer takes several steps.");
             }
         }
@@ -233,7 +265,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideTaskKind.Columns:
                 {
                     var kept = task.Columns.Columns.FindAll(c => c.Keep);
-                    if (kept.Count == 0)
+                    if (kept.Count == 0 && (task.Columns.Columns.Count == 0 || task.Columns.Columns.Count >= table.Columns.Count))
                         return "Keep at least one column.";
                     return Missing(table, kept.ConvertAll(c => c.Source));
                 }
@@ -261,6 +293,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     if (task.Split.Mode == SplitMode.FixedWidths && string.IsNullOrWhiteSpace(task.Split.Widths))
                         return "Enter the length of each part, for example 3,5,2.";
                     return Missing(table, new List<string> { task.Split.Column });
+                case GuideTaskKind.Summarize: return GuideTotals.CheckSummary(task, table);
+                case GuideTaskKind.Group: return GuideTotals.CheckGroup(task, table);
                 default:
                     if (task.Combine.Columns.Count < 2)
                         return "Tick at least two columns.";
@@ -278,6 +312,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
         // Check for a task that may need the other file too. perFile: several files, each with its own result.
         public static string Check(GuideTask task, DataTable table, DataTable other, bool perFile)
         {
+            if (task.Advanced == null && (other != null || !GuideFiles.UsesOther(task)))
+            {
+                var recipe = GuideCatalog.Find(task.Recipe);
+                var missing = recipe == null ? null : recipe.Unanswered(task, table, other);
+                if (missing != null)
+                    return missing;
+            }
             if (GuideFiles.UsesOther(task))
                 return GuideFiles.Check(task, table, other, perFile);
             return GuideStyles.IsStyle(task.Kind) && task.Advanced == null ? GuideStyles.Check(task, table, null) : Check(task, table);
@@ -296,7 +337,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             };
         }
 
-        static string Missing(DataTable table, List<string> names)
+        internal static string Missing(DataTable table, List<string> names)
         {
             foreach (var name in names)
             {
@@ -338,7 +379,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 {
                     var columns = PipelineWork.Clone(task.Columns);
                     // Someone who dropped columns wants just this list; otherwise new ones may join it.
-                    columns.KeepNew = columns.Columns.TrueForAll(c => c.Keep);
+                    // A list of only dropped columns leaves the rest as it is.
+                    columns.KeepNew = columns.Columns.TrueForAll(c => c.Keep) || columns.Columns.TrueForAll(c => !c.Keep);
                     return columns;
                 }
                 case GuideTaskKind.Clean:
@@ -370,6 +412,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     return new TemplateDefinition { Columns = new List<TemplateColumn> { column } };
                 }
                 case GuideTaskKind.Split: return PipelineWork.Clone(task.Split);
+                case GuideTaskKind.Summarize: return GuideTotals.Summary(task, table);
+                case GuideTaskKind.Group: return GuideTotals.Group(task, table);
                 default: return PipelineWork.Clone(task.Combine);
             }
         }
@@ -440,6 +484,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideTaskKind.Highlight: return "Colour rows or cells";
                 case GuideTaskKind.Format: return "Format the sheet";
                 case GuideTaskKind.Chart: return "Add a chart";
+                case GuideTaskKind.Summarize: return "Totals per group";
+                case GuideTaskKind.Group: return "One row for each...";
                 default: return "Compare with another file";
             }
         }
@@ -460,6 +506,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideTaskKind.AddRows: return "All of its rows, or only the ones not here yet.";
                 case GuideTaskKind.Highlight: return "By conditions, values or repeats, also from another file.";
                 case GuideTaskKind.Format: return "Header, borders, stripes, widths, number formats, freeze and filter.";
+                case GuideTaskKind.Summarize: return "Sums, counts and averages for each customer, month, ...";
+                case GuideTaskKind.Group: return "Put the rows that belong together into one, with a rule for each column.";
                 case GuideTaskKind.Chart: return "Columns, bars, a line or a pie, drawn in the Excel file.";
                 default: return "What is missing, new or changed. Another sheet works too.";
             }
@@ -493,7 +541,14 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideOp.LastMonth: return "is last month";
                 case GuideOp.ThisYear: return "is this year";
                 case GuideOp.LastDays: return "is in the last ... days";
-                default: return "is in the next ... days";
+                case GuideOp.NextDays: return "is in the next ... days";
+                case GuideOp.LastWeek: return "is last week";
+                case GuideOp.NextWeek: return "is next week";
+                case GuideOp.NextMonth: return "is next month";
+                case GuideOp.LastYear: return "is last year";
+                case GuideOp.OlderDays: return "is more than ... days ago";
+                case GuideOp.NotNumber: return "is not a number";
+                default: return "is not a date";
             }
         }
 
@@ -501,14 +556,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
         public static GuideOp[] Ops(GuideColumnType type)
         {
             if (type == GuideColumnType.Date)
-                return new[] { GuideOp.BeforeToday, GuideOp.Today, GuideOp.AfterToday, GuideOp.ThisWeek, GuideOp.ThisMonth, GuideOp.LastMonth,
-                    GuideOp.ThisYear, GuideOp.LastDays, GuideOp.NextDays, GuideOp.Less, GuideOp.AtMost, GuideOp.Greater, GuideOp.AtLeast,
-                    GuideOp.Between, GuideOp.Is, GuideOp.IsNot, GuideOp.Blank, GuideOp.NotBlank };
+                return new[] { GuideOp.BeforeToday, GuideOp.Today, GuideOp.AfterToday, GuideOp.ThisWeek, GuideOp.LastWeek, GuideOp.NextWeek,
+                    GuideOp.ThisMonth, GuideOp.LastMonth, GuideOp.NextMonth, GuideOp.ThisYear, GuideOp.LastYear,
+                    GuideOp.LastDays, GuideOp.NextDays, GuideOp.OlderDays, GuideOp.Less, GuideOp.AtMost, GuideOp.Greater, GuideOp.AtLeast,
+                    GuideOp.Between, GuideOp.Is, GuideOp.IsNot, GuideOp.Blank, GuideOp.NotBlank, GuideOp.NotDate };
             if (type == GuideColumnType.Number)
                 return new[] { GuideOp.Greater, GuideOp.AtLeast, GuideOp.Less, GuideOp.AtMost, GuideOp.Between, GuideOp.Is, GuideOp.IsNot,
-                    GuideOp.OneOf, GuideOp.NotOneOf, GuideOp.Blank, GuideOp.NotBlank, GuideOp.Contains, GuideOp.StartsWith, GuideOp.EndsWith };
+                    GuideOp.OneOf, GuideOp.NotOneOf, GuideOp.Blank, GuideOp.NotBlank, GuideOp.NotNumber, GuideOp.Contains, GuideOp.StartsWith, GuideOp.EndsWith };
             return new[] { GuideOp.OneOf, GuideOp.NotOneOf, GuideOp.Is, GuideOp.IsNot, GuideOp.Contains, GuideOp.NotContains,
-                GuideOp.StartsWith, GuideOp.EndsWith, GuideOp.Blank, GuideOp.NotBlank, GuideOp.Greater, GuideOp.Less };
+                GuideOp.StartsWith, GuideOp.EndsWith, GuideOp.Blank, GuideOp.NotBlank, GuideOp.Greater, GuideOp.Less, GuideOp.NotNumber, GuideOp.NotDate };
         }
 
         // One sentence for the list on the left and the review.
@@ -531,6 +587,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     int kept = task.Columns.Columns.FindAll(c => c.Keep).Count;
                     int renamed = task.Columns.Columns.FindAll(c => c.Keep && !string.IsNullOrWhiteSpace(c.Header)).Count;
                     int dropped = task.Columns.Columns.Count - kept;
+                    if (kept == 0)
+                        return "Remove " + Join(task.Columns.Columns.ConvertAll(c => c.Source), ", ");
                     return "Keep " + Count(kept, "column") + (dropped > 0 ? ", drop " + dropped.ToString(CultureInfo.InvariantCulture) : "") +
                         (renamed > 0 ? ", rename " + renamed.ToString(CultureInfo.InvariantCulture) : "");
                 }
@@ -552,6 +610,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideTaskKind.Split:
                     return "Split " + task.Split.Column + (task.Split.Mode == SplitMode.FixedWidths ? " by length " + task.Split.Widths
                         : " at each " + SeparatorName(task.Split.Delimiter));
+                case GuideTaskKind.Summarize: return GuideTotals.DescribeSummary(task);
+                case GuideTaskKind.Group: return GuideTotals.DescribeGroup(task);
                 default:
                     return "Join " + Join(task.Combine.Columns, " + ") + " into \"" + task.Combine.Header + "\"";
             }

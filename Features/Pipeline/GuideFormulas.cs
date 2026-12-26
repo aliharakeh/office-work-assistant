@@ -32,7 +32,16 @@ namespace OfficeWorkAssistant.Features.Pipeline
         LastMonth,
         ThisYear,
         LastDays,
-        NextDays
+        NextDays,
+        LastWeek,
+        NextWeek,
+        NextMonth,
+        LastYear,
+        // More than so many days ago.
+        OlderDays,
+        // Filled, but with something else than a number or a date.
+        NotNumber,
+        NotDate
     }
 
     // One condition picked by clicking: a column, a test, and what to test against.
@@ -41,7 +50,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         // A name from ExcelColumns.StableName, so it survives columns moving.
         public string Column { get; set; }
         public GuideOp Op { get; set; }
-        // One value; two for Between; any number for OneOf and NotOneOf; the day count for LastDays and NextDays.
+        // One value; two for Between; any number for OneOf and NotOneOf; the day count for LastDays, NextDays and OlderDays.
         public List<string> Values { get; set; }
         // Compare with this column instead of a value.
         public bool UseColumn { get; set; }
@@ -262,10 +271,17 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideOp.Between:
                 case GuideOp.LastDays:
                 case GuideOp.NextDays:
+                case GuideOp.OlderDays:
                     return true;
                 default:
                     return false;
             }
+        }
+
+        // The value is a number of days.
+        public static bool CountsDays(GuideOp op)
+        {
+            return op == GuideOp.LastDays || op == GuideOp.NextDays || op == GuideOp.OlderDays;
         }
 
         // Tests that can read their value from another column.
@@ -296,7 +312,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 return test.Op == GuideOp.Between ? "Choose both ends of the range for \"" + test.Column + "\"."
                     : "Choose a value for \"" + test.Column + "\".";
             double days;
-            if ((test.Op == GuideOp.LastDays || test.Op == GuideOp.NextDays) &&
+            if (CountsDays(test.Op) &&
                 (!IsNumber(test.Values[0], out days) || days < 0 || days > 100000))
                 return "Enter the number of days for \"" + test.Column + "\".";
             return null;
@@ -358,6 +374,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideOp.ThisYear: return Range(x, "$StartOfYear", "ADDDAYS($EndOfYear, 1)");
                 case GuideOp.LastDays: return Range(x, "ADDDAYS($Today, -" + value + ")", "$Tomorrow");
                 case GuideOp.NextDays: return Range(x, "$Today", "ADDDAYS($Tomorrow, " + value + ")");
+                case GuideOp.LastWeek: return Range(x, "$StartOfPrevWeek", "$StartOfWeek");
+                case GuideOp.NextWeek: return Range(x, "$StartOfNextWeek", "ADDDAYS($EndOfNextWeek, 1)");
+                case GuideOp.NextMonth: return Range(x, "$StartOfNextMonth", "ADDDAYS($EndOfNextMonth, 1)");
+                case GuideOp.LastYear: return Range(x, "ADDYEARS($StartOfYear, -1)", "$StartOfYear");
+                case GuideOp.OlderDays: return IsDateCell(x) + " && " + x + " < ADDDAYS($Today, -" + value + ")";
+                case GuideOp.NotNumber: return "!ISBLANK(" + x + ") && ISBLANK(" + x + " * 1)";
+                case GuideOp.NotDate: return "!ISBLANK(" + x + ") && ISBLANK(" + x + " - $Today)";
                 default: throw new InvalidOperationException("Choose a test.");
             }
         }
@@ -369,7 +392,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return type == GuideColumnType.Number ? "!ISBLANK(" + x + " * 1)" : type == GuideColumnType.Date ? IsDateCell(x) : "!ISBLANK(" + x + ")";
         }
 
-        static string IsDateCell(string x)
+        internal static string IsDateCell(string x)
         {
             return "!ISBLANK(" + x + " - $Today)";
         }
@@ -514,7 +537,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return calc.Round < 0 ? formula : "ROUND(" + formula + ", " + calc.Round.ToString(CultureInfo.InvariantCulture) + ")";
         }
 
-        static string ZeroIfBlank(GuideOperand operand, string text)
+        internal static string ZeroIfBlank(GuideOperand operand, string text)
         {
             return operand.Kind == GuideOperandKind.Column ? "IF(ISBLANK(" + text + "), 0, " + text + ")" : text;
         }

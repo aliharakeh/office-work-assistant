@@ -11,5 +11,20 @@ $test = Join-Path $release 'GuideSmokeTests.exe'
     "/reference:$framework\PresentationFramework.dll" /reference:System.Xaml.dll `
     (Join-Path $PSScriptRoot 'GuideSmokeTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Guided mode test compilation failed. Build Release first.' }
-if ($Pictures) { & $test $Pictures } else { & $test }
-if ($LASTEXITCODE -ne 0) { throw 'Guided mode smoke tests failed.' }
+# The parts do not depend on each other (each has its own temp folder), so they run at the same time.
+$folder = if ($Pictures) { (Resolve-Path $Pictures).Path } else { '-' }
+$runs = foreach ($part in 'logic', 'options', 'styles', 'pages', 'menu') {
+    $output = [IO.Path]::GetTempFileName()
+    $process = Start-Process $test -ArgumentList "`"$folder`"", $part -NoNewWindow -PassThru -RedirectStandardOutput $output
+    # Read now, or the exit code is lost.
+    $null = $process.Handle
+    @{ Part = $part; Process = $process; Output = $output }
+}
+$failed = @()
+foreach ($run in $runs) {
+    $run.Process.WaitForExit()
+    Get-Content $run.Output
+    Remove-Item $run.Output
+    if ($run.Process.ExitCode -ne 0) { $failed += $run.Part }
+}
+if ($failed) { throw "Guided mode smoke tests failed: $($failed -join ', ')." }

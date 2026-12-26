@@ -17,7 +17,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         DataTable RenderOther()
         {
             var file = _draft.Other;
-            var pick = Row("The other file");
+            var pick = Row("The other file (B)");
             pick.Children.Add(PickButton(file == null ? "Choose a file..." : "Choose another file...", file == null, () =>
             {
                 var path = BrowseExcel();
@@ -44,7 +44,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 Ask("Which sheet?");
                 Question.Children.Add(Cards(sheets, s => s, file.Sheet, s => { file.Sheet = s; OtherChanged(); }));
             }
-            AskHeaderRow(file.HeaderRow, n => { file.HeaderRow = n; OtherChanged(); });
+            // A ready-made option asks as little as possible.
+            if (GuideCatalog.Find(_draft.Recipe) == null || file.HeaderRow != 1 || _askOtherHeader)
+                AskHeaderRow(file.HeaderRow, n => { file.HeaderRow = n; _askOtherHeader = true; OtherChanged(); });
+            else
+            {
+                var header = Row(null);
+                header.Children.Add(SmallButton("Its column names are not in the first row...", () => { _askOtherHeader = true; ReshowTask(); }));
+                Question.Children.Add(header);
+            }
             DataTable other = null;
             try
             {
@@ -65,7 +73,43 @@ namespace OfficeWorkAssistant.Features.Pipeline
             if (sheet != null)
                 file.Sheet = sheet;
             _draft.Other = file;
+            _askOtherHeader = false;
             OtherChanged();
+        }
+
+        // The file and matching columns used last, so trying another option does not ask for them again.
+        void Remember()
+        {
+            if (_draft == null || _draft.Other == null || !GuideFiles.UsesOther(_draft))
+                return;
+            _lastOther = PipelineWork.Clone(_draft.Other);
+            // Options such as "Find the band" match in a way that suits no other one.
+            var recipe = GuideCatalog.Find(_draft.Recipe);
+            if (recipe != null && recipe.New(null).Pairs.Count > 0)
+                return;
+            if (_draft.Match == GuideMatch.AllPairs && _draft.Pairs.Count > 0 && _draft.Pairs.TrueForAll(p => p.Left.Length > 0 && p.Right.Length > 0))
+                _lastPairs = PipelineWork.Clone(_draft.Pairs);
+        }
+
+        void Recall(DataTable input)
+        {
+            if (_lastOther == null || !GuideFiles.UsesOther(_draft))
+                return;
+            DataTable other;
+            try
+            {
+                other = _session.Other(_lastOther);
+            }
+            catch (Exception)
+            {
+                // Moved or open somewhere else: ask for a file again.
+                return;
+            }
+            _draft.Other = PipelineWork.Clone(_lastOther);
+            if (_draft.Pairs.Count == 0 && _lastPairs.Count > 0 && _lastPairs.TrueForAll(p => GuideWork.IndexOf(input, p.Left) >= 0 && GuideWork.IndexOf(other, p.Right) >= 0))
+                _draft.Pairs = PipelineWork.Clone(_lastPairs);
+            if (_draft.Kind == GuideTaskKind.Lookup && _draft.Recipe.Length == 0 && _draft.Fills.Count == 0)
+                _draft.Fills.Add(new GuideFill());
         }
 
         // Another table: answers about columns it does not have are asked again.
@@ -84,9 +128,20 @@ namespace OfficeWorkAssistant.Features.Pipeline
             _draft.Maps.RemoveAll(p => GuideWork.IndexOf(other, p.Right) < 0);
             _draft.ComparePairs.RemoveAll(p => GuideWork.IndexOf(other, p.Right) < 0);
             _draft.CompareColumns.RemoveAll(n => GuideWork.IndexOf(other, n) < 0);
-            _draft.Fills.RemoveAll(f => f.Column.Length > 0 && GuideWork.IndexOf(other, f.Column) < 0);
-            if (_draft.Kind == GuideTaskKind.Lookup && _draft.Fills.Count == 0)
+            if (GuideCatalog.Find(_draft.Recipe) != null)
+            {
+                // Its questions need their fill, so the column is asked again.
+                if (_draft.Fills.Count > 1)
+                    _draft.Fills.RemoveAll(f => GuideWork.IndexOf(other, f.Column) < 0);
+                foreach (var fill in _draft.Fills)
+                    if (GuideWork.IndexOf(other, fill.Column) < 0)
+                        fill.Column = "";
+            }
+            else
+                _draft.Fills.RemoveAll(f => f.Column.Length > 0 && GuideWork.IndexOf(other, f.Column) < 0);
+            if (_draft.Recipe.Length == 0 && _draft.Kind == GuideTaskKind.Lookup && _draft.Fills.Count == 0)
                 _draft.Fills.Add(new GuideFill());
+            Remember();
             ChangedShape();
         }
 
@@ -107,6 +162,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
             _draft.MatchFormula = "";
             _draft.CompareColumns.Clear();
             _draft.Fills.Clear();
+            var recipe = GuideCatalog.Find(_draft.Recipe);
+            if (recipe != null)
+                _draft.Fills = recipe.New(null).Fills;
             if (!_pathChosen)
                 _session.Save.Path = _session.Source.SuggestedOutput();
             if (!_nameTyped)
@@ -130,11 +188,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
         // ---------- which rows belong together ----------
 
-        void RenderMatch(DataTable input, DataTable other)
+        // brief: only the columns, for a ready-made option.
+        void RenderMatch(DataTable input, DataTable other, bool brief = false)
         {
-            Ask("Which rows of the two files belong together?");
+            Ask(brief ? "Rows belong together when these columns match" : "Which rows of the two files belong together?");
             var shown = _draft.Match == GuideMatch.AnyPair ? GuideMatch.AllPairs : _draft.Match;
-            Question.Children.Add(Cards(new[] { GuideMatch.AllPairs, GuideMatch.Position, GuideMatch.Formula }, m => m == GuideMatch.AllPairs
+            if (!brief)
+                Question.Children.Add(Cards(new[] { GuideMatch.AllPairs, GuideMatch.Position, GuideMatch.Formula }, m => m == GuideMatch.AllPairs
                 ? "Rows with matching columns" : m == GuideMatch.Position ? "Row by row, in the same order" : "My own formula", shown,
                 m => { _draft.Match = m; ChangedShape(); }));
             if (shown == GuideMatch.AllPairs)
@@ -144,9 +204,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 foreach (var one in _draft.Pairs)
                 {
                     var pair = one;
-                    var row = Row("Here");
+                    var row = Row("A");
                     row.Children.Add(ColumnBox(input, pair.Left, name => { pair.Left = name; ChangedShape(); }));
                     row.Children.Add(Pick((GuidePairOp[])Enum.GetValues(typeof(GuidePairOp)), GuideFiles.PairLabel, pair.Op, 200, op => { pair.Op = op; ChangedShape(); }));
+                    row.Children.Add(Label("B"));
                     row.Children.Add(ColumnBox(other, pair.Right, name => { pair.Right = name; ChangedShape(); }));
                     if (_draft.Pairs.Count > 1)
                         row.Children.Add(SmallButton("Remove", () => { _draft.Pairs.Remove(pair); ChangedShape(); }));
@@ -188,7 +249,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 RenderFill(input, other, joint, _draft.Fills[i], i);
             var add = Row(null);
             add.Children.Add(SmallButton(_draft.Fills.Count == 0 ? "+ Fill a column" : "+ Fill another column", () => { _draft.Fills.Add(new GuideFill()); ChangedShape(); }));
-            add.Children.Add(SmallButton("+ Every column this file does not have", () => { AddMissingColumns(input, other); ChangedShape(); }));
+            add.Children.Add(SmallButton("+ Every column this file does not have", () => { GuideFiles.AddMissingColumns(_draft, input, other); ChangedShape(); }));
             Question.Children.Add(add);
 
             if (_draft.Match != GuideMatch.Position && _draft.Fills.Exists(f => f.Kind == GuideFillKind.Copy || f.Kind == GuideFillKind.Calc))
@@ -200,21 +261,6 @@ namespace OfficeWorkAssistant.Features.Pipeline
             Question.Children.Add(Tick("Remove rows here that have no match", _draft.DropUnmatched, on => { _draft.DropUnmatched = on; Changed(); }));
             if (!_session.Source.PerFile)
                 Question.Children.Add(Tick("Add the rows that only the other file has", _draft.AddMissing, on => { _draft.AddMissing = on; Changed(); }));
-        }
-
-        void AddMissingColumns(DataTable input, DataTable other)
-        {
-            _draft.Fills.RemoveAll(f => f.Name.Length == 0 && f.Column.Length == 0 && f.Kind == GuideFillKind.Copy);
-            for (var i = 0; i < other.Columns.Count; i++)
-            {
-                string name = ExcelColumns.StableName(other, i);
-                string header = ExcelFile.Header(other.Columns[i]).Trim();
-                if (ExcelFile.IsGeneratedHeader(other.Columns[i]) || GuideWork.HasHeader(input, header) ||
-                    _draft.Pairs.Exists(p => GuideWork.IndexOf(other, p.Right) == GuideWork.IndexOf(other, name)) ||
-                    _draft.Fills.Exists(f => f.Column == name || string.Equals(f.Name, header, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-                _draft.Fills.Add(new GuideFill { NewHeader = header, Column = name });
-            }
         }
 
         void RenderFill(DataTable input, DataTable other, DataTable joint, GuideFill fill, int index)
@@ -272,10 +318,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
             when.Children.Add(Pick(choices, w => w == GuideWhen.Always ? "the row has a match" : w == GuideWhen.Empty ? "it matches and the cell is empty" : "it matches and a condition is true",
                 fill.When, 230, w => { fill.When = w; ChangedShape(); }));
             when.Children.Add(Label("without a match"));
-            when.Children.Add(Pick(new[] { GuideNoMatch.Keep, GuideNoMatch.Clear, GuideNoMatch.Text }, n => n == GuideNoMatch.Keep
-                ? (fill.IsNew ? "leave it empty" : "keep what is there") : n == GuideNoMatch.Clear ? "empty the cell" : "show a text", fill.NoMatch, 140,
-                n => { fill.NoMatch = n; ChangedShape(); }));
-            if (fill.NoMatch == GuideNoMatch.Text)
+            var without = new List<GuideNoMatch> { GuideNoMatch.Keep, GuideNoMatch.Clear, GuideNoMatch.Text };
+            if (fill.NoMatch == GuideNoMatch.Formula)
+                without.Add(GuideNoMatch.Formula);
+            when.Children.Add(Pick(without, n => n == GuideNoMatch.Keep
+                ? (fill.IsNew ? "leave it empty" : "keep what is there") : n == GuideNoMatch.Clear ? "empty the cell" : n == GuideNoMatch.Formula ? "use a formula" : "show a text", fill.NoMatch, 140,
+                n => { if (n != fill.NoMatch) fill.NoMatchText = ""; fill.NoMatch = n; ChangedShape(); }));
+            if (fill.NoMatch == GuideNoMatch.Text || fill.NoMatch == GuideNoMatch.Formula)
                 when.Children.Add(TextField(fill.NoMatchText, 120, t => { fill.NoMatchText = t; Changed(); }));
             Question.Children.Add(when);
             if (fill.When == GuideWhen.If)
@@ -342,7 +391,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     _draft.Compare = GuideCompare.Changed;
             }
             Question.Children.Add(Cards(choices, GuideFiles.CompareLabel, _draft.Compare, x => { _draft.Compare = x; ChangedShape(); }));
-            if (_draft.Compare != GuideCompare.Report && _draft.Compare != GuideCompare.Changed)
+            if (!GuideFiles.ComparesValues(_draft.Compare))
                 return;
             Ask("Which values should be compared?");
             Question.Children.Add(Cards(new[] { true, false }, x => x ? "Every column both files have" : "Only some of them", _draft.AllColumns,
@@ -364,6 +413,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
             ignore.Children.Add(TextField(_draft.Tolerance, 70, t => { _draft.Tolerance = t; Changed(); }));
             ignore.Children.Add(Label("(blank = none)"));
             Question.Children.Add(ignore);
+            if (_draft.Compare == GuideCompare.Unchanged)
+                return;
             Question.Children.Add(Tick("Show how much numbers differ", _draft.ShowDifference, on => { _draft.ShowDifference = on; Changed(); }));
             if (_draft.Compare == GuideCompare.Report)
                 Question.Children.Add(Tick("Also list the rows that are the same", _draft.ShowSame, on => { _draft.ShowSame = on; Changed(); }));

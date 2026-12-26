@@ -247,7 +247,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
     {
         Keep,
         Clear,
-        Text
+        Text,
+        // NoMatchText is a formula.
+        Formula
     }
 
     // One column here that gets a value worked out from the matching row or rows.
@@ -294,7 +296,11 @@ namespace OfficeWorkAssistant.Features.Pipeline
         // The rows here that the other file has too.
         InBoth,
         // One row per match, the columns of both files next to each other.
-        SideBySide
+        SideBySide,
+        // Rows both files have, with the same values.
+        Unchanged,
+        // Rows here that match more than one row there.
+        Several
     }
 
     // Answers that combine two files -> steps. Pure logic, no WPF. A blank never matches.
@@ -354,6 +360,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return joint;
         }
 
+        // How Joint names a column of the other file.
+        public static string JointName(DataTable table, DataTable other, string name)
+        {
+            return ExcelColumns.StableName(Joint(table, other), table.Columns.Count + GuideWork.IndexOf(other, name));
+        }
+
         // ---------- checking ----------
 
         // perFile: the steps run on several files one by one.
@@ -385,14 +397,21 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 return "Side by side needs columns that are the same in both files. Choose another view, or \"Fill columns from another file\".";
             if (task.Compare == GuideCompare.OnlyThere && perFile && !Exact(task))
                 return "With one result per file, this view needs columns that are the same in both files.";
-            if (task.Compare != GuideCompare.Report && task.Compare != GuideCompare.Changed)
+            if (task.Compare == GuideCompare.Several && task.Match == GuideMatch.Position)
+                return "Row by row there is only one matching row. Match by columns instead.";
+            if (!ComparesValues(task.Compare))
                 return null;
             error = CheckCompared(task, table, other);
             if (error != null)
                 return error;
             // A report without columns to compare still lists missing and new rows.
-            return task.Compare == GuideCompare.Changed && Compared(task, table, other).Count == 0
+            return task.Compare != GuideCompare.Report && Compared(task, table, other).Count == 0
                 ? (task.AllColumns ? "The files have no other column in common to compare." : "Choose the columns to compare.") : null;
+        }
+
+        public static bool ComparesValues(GuideCompare compare)
+        {
+            return compare == GuideCompare.Report || compare == GuideCompare.Changed || compare == GuideCompare.Unchanged;
         }
 
         internal static string CheckCompared(GuideTask task, DataTable table, DataTable other)
@@ -690,6 +709,11 @@ namespace OfficeWorkAssistant.Features.Pipeline
         }
 
         // The name, or "name 2", ... when the table or an earlier rule has it.
+        internal static string Free(DataTable table, string name)
+        {
+            return Free(table, name, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        }
+
         static string Free(DataTable table, string name, HashSet<string> used)
         {
             string free = name;
@@ -777,7 +801,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 string tests = fill.When == GuideWhen.If ? " && (" + GuideFormulas.Tests(Joint(table, other), fill.Tests, fill.MatchAll) + ")" : "";
                 rules.Add(Rule(target, "$Matched" + empty + tests, FillValue(fill, table, other)));
                 if (fill.NoMatch != GuideNoMatch.Keep)
-                    without.Add(Rule(target, "!$Matched" + empty, fill.NoMatch == GuideNoMatch.Clear ? "\"\"" : GuideFormulas.Literal(fill.NoMatchText.Trim())));
+                    without.Add(Rule(target, "!$Matched" + empty, fill.NoMatch == GuideNoMatch.Clear ? "\"\""
+                        : fill.NoMatch == GuideNoMatch.Formula ? fill.NoMatchText : GuideFormulas.Literal(fill.NoMatchText.Trim())));
             }
             // The first rule that fires for a cell wins, so a second value for a column still gets its turn.
             rules.AddRange(without);
@@ -828,6 +853,22 @@ namespace OfficeWorkAssistant.Features.Pipeline
             }
         }
 
+        // A fill for every column of the other file that this one does not have.
+        public static void AddMissingColumns(GuideTask task, DataTable table, DataTable other)
+        {
+            task.Fills.RemoveAll(f => f.Name.Length == 0 && f.Column.Length == 0 && f.Kind == GuideFillKind.Copy);
+            for (var i = 0; i < other.Columns.Count; i++)
+            {
+                string name = ExcelColumns.StableName(other, i);
+                string header = ExcelFile.Header(other.Columns[i]).Trim();
+                if (ExcelFile.IsGeneratedHeader(other.Columns[i]) || GuideWork.HasHeader(table, header) ||
+                    task.Pairs.Exists(p => GuideWork.IndexOf(other, p.Right) == GuideWork.IndexOf(other, name)) ||
+                    task.Fills.Exists(f => f.Column == name || string.Equals(f.Name, header, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                task.Fills.Add(new GuideFill { NewHeader = header, Column = name });
+            }
+        }
+
         // ---------- adding rows ----------
 
         // The rows of step `added` under those of step `here`, its columns renamed to the ones here.
@@ -865,10 +906,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     break;
                 case GuideCompare.OnlyHere:
                 case GuideCompare.InBoth:
+                case GuideCompare.Several:
+                case GuideCompare.Unchanged:
                 {
                     string mark = Free(table, "Has a match", used);
-                    steps.Add(Fill(task, table, other, perFile, new List<FillColumnsRule> { Rule(mark, "$Matched", "\"yes\"") }));
-                    KeepMarked(steps, mark, task.Compare == GuideCompare.InBoth);
+                    string when = task.Compare == GuideCompare.Several ? "$MatchCount2 > 1" : "$Matched";
+                    if (task.Compare == GuideCompare.Unchanged)
+                        when += " && !(" + string.Join(" || ", Compared(task, table, other).ConvertAll(p => Differs(task, p, table, other)).ToArray()) + ")";
+                    steps.Add(Fill(task, table, other, perFile, new List<FillColumnsRule> { Rule(mark, when, "\"yes\"") }));
+                    KeepMarked(steps, mark, task.Compare != GuideCompare.OnlyHere);
                     break;
                 }
                 case GuideCompare.Changed:
@@ -1000,6 +1046,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideCompare.Report: return "All differences in one list";
                 case GuideCompare.Changed: return "Rows whose values changed";
                 case GuideCompare.OnlyHere: return "Rows missing from the other file";
+                case GuideCompare.Unchanged: return "Rows that are the same in both";
+                case GuideCompare.Several: return "Rows here that the other file has several times";
                 case GuideCompare.OnlyThere: return "Rows only the other file has";
                 case GuideCompare.InBoth: return "Rows here that the other file has too";
                 default: return "Matching rows of both, side by side";

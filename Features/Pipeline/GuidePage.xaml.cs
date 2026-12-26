@@ -55,6 +55,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
         string _firstInFolder;
         // The start was two files: what to do with both is offered first.
         bool _twoFiles;
+        // The other file and matching columns used last.
+        LoadStepSettings _lastOther;
+        List<GuidePair> _lastPairs = new List<GuidePair>();
+        bool _askOtherHeader;
         // The user picked the output file, so a new input file no longer changes it.
         bool _pathChosen;
         string _name = "";
@@ -117,6 +121,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
             _name = "";
             _savedPath = null;
             CloseDraft();
+            _lastOther = null;
+            _lastPairs.Clear();
+            ForgetSearch();
             ShowFile();
             SetStatus("Choose what you want to work with.");
         }
@@ -142,12 +149,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 tools.Children.Add(up);
                 tools.Children.Add(down);
                 tools.Children.Add(SmallButton("Remove", () => Remove(index)));
-                StepList.Children.Add(StepCard((i + 1).ToString(CultureInfo.InvariantCulture) + ". " + GuideWork.TaskLabel(_session.Tasks[i].Kind),
+                StepList.Children.Add(StepCard((i + 1).ToString(CultureInfo.InvariantCulture) + ". " + TaskTitle(_session.Tasks[i]),
                     GuideWork.Describe(_session.Tasks[i]), _session.Problem(i + 1), _view == View.Task && !_isNew && _index == i,
                     () => Leave(() => EditTask(index)), tools));
             }
             if (_view == View.Task && _isNew)
-                StepList.Children.Add(StepCard("New step", GuideWork.TaskLabel(_draft.Kind), null, true, null, null));
+                StepList.Children.Add(StepCard("New step", TaskTitle(_draft), null, true, null, null));
             StepList.Children.Add(StepCard("+ Add a step", "Do something with the rows or columns.", null, _view == View.Menu, () => Leave(ShowMenu), null));
             StepList.Children.Add(StepCard("Where the result goes", DescribeSave(), null, _view == View.Save, () => Leave(ShowSave), null));
             StepList.Children.Add(StepCard("Review and run", "Save it, run it, or open it in Builder.", null, _view == View.Review, () => Leave(ShowReview), null));
@@ -240,6 +247,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         void CloseDraft()
         {
             _timer.Stop();
+            Remember();
             _draft = null;
             _draftChanged = false;
         }
@@ -284,7 +292,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         void RenderOneFile(LoadStepSettings file)
         {
             bool chosen = !string.IsNullOrWhiteSpace(file.Path);
-            var pick = Row(_twoFiles ? "The file you work on" : null);
+            var pick = Row(_twoFiles ? "File A, the one you work on" : null);
             pick.Children.Add(PickButton(chosen ? "Choose another file..." : "Choose a file...", !chosen, () =>
             {
                 var path = BrowseExcel();
@@ -296,8 +304,6 @@ namespace OfficeWorkAssistant.Features.Pipeline
             Question.Children.Add(pick);
             if (!chosen)
                 return;
-            if (_twoFiles)
-                Question.Children.Add(Text("You choose the other file next, with what to do with the two. You can swap them there.", HintBrush));
             var sheets = SheetsOf(file.Path);
             if (sheets.Length > 1)
             {
@@ -305,6 +311,37 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 Question.Children.Add(Cards(sheets, x => x, file.Sheet, x => { file.Sheet = x; SourceChanged(); }));
             }
             AskHeaderRow(file.HeaderRow, n => { file.HeaderRow = n; SourceChanged(); });
+            if (!_twoFiles)
+                return;
+            var second = Row("File B, the other one");
+            second.Children.Add(PickButton(_lastOther == null ? "Choose a file..." : "Choose another file...", _lastOther == null, () =>
+            {
+                var path = BrowseExcel();
+                if (path != null)
+                    OpenSecond(path);
+            }));
+            if (_lastOther != null)
+                second.Children.Add(Label(_lastOther.Path));
+            second.Margin = new Thickness(0, 10, 0, 2);
+            Question.Children.Add(second);
+            if (_lastOther == null)
+                return;
+            var others = SheetsOf(_lastOther.Path);
+            if (others.Length > 1)
+            {
+                Ask("Which sheet of B?");
+                Question.Children.Add(Cards(others, x => x, _lastOther.Sheet, x => _lastOther.Sheet = x));
+            }
+        }
+
+        void OpenSecond(string path)
+        {
+            var file = FirstSheet(path);
+            if (file == null)
+                return;
+            _lastOther = file;
+            _lastPairs.Clear();
+            ShowFile();
         }
 
         void RenderManyFiles(GuideSource source)
@@ -501,61 +538,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
             Later(ShowFile);
         }
 
-        // ---------- what to do ----------
-
-        void ShowMenu()
-        {
-            Begin(View.Menu, _session.Tasks.Count == 0 ? "What do you want to do?" : "Anything else?",
-                "Pick one thing at a time. You can add as many as you like; they run from top to bottom.");
-            if (_session.FirstProblem() != null)
-            {
-                Question.Children.Add(Text("A step on the left needs fixing first: " + _session.FirstProblem(), ErrorBrush));
-                ShowPosition(_session.Tasks.Count, "Result so far");
-                return;
-            }
-            var kinds = new List<GuideTaskKind>((GuideTaskKind[])Enum.GetValues(typeof(GuideTaskKind)));
-            // Rows can only be added to one table.
-            if (_session.Source.PerFile)
-                kinds.Remove(GuideTaskKind.AddRows);
-            bool two = _twoFiles && _session.Source.Kind == GuideSourceKind.OneFile && _session.Tasks.Count == 0;
-            if (two)
-                Question.Children.Add(Label("With the two files"));
-            AddCards(kinds.FindAll(k => !GuideStyles.IsStyle(k) && (!two || GuideFiles.NeedsOther(k))));
-            if (two)
-            {
-                Question.Children.Add(Label("With this file only"));
-                AddCards(kinds.FindAll(k => !GuideStyles.IsStyle(k) && !GuideFiles.NeedsOther(k)));
-            }
-            Question.Children.Add(Label("How the result looks (always done last)"));
-            AddCards(kinds.FindAll(GuideStyles.IsStyle));
-            AddButton("That is all: choose where it goes", true, ShowSave);
-            ShowPosition(_session.Tasks.Count, "Result so far");
-        }
-
-        void AddCards(List<GuideTaskKind> kinds)
-        {
-            var cards = new WrapPanel();
-            foreach (var kind in kinds)
-            {
-                var chosen = kind;
-                var panel = new StackPanel();
-                panel.Children.Add(new TextBlock { Text = GuideWork.TaskLabel(kind), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-                panel.Children.Add(new TextBlock { Text = GuideWork.TaskHint(kind), FontSize = 11, Foreground = HintBrush, TextWrapping = TextWrapping.Wrap });
-                var card = new Button { Content = panel, Style = (Style)FindResource("TaskCard") };
-                card.Click += (s, e) => NewTask(chosen);
-                cards.Children.Add(card);
-            }
-            Question.Children.Add(cards);
-        }
-
-        void NewTask(GuideTaskKind kind)
-        {
-            _draft = new GuideTask { Kind = kind };
-            _index = _session.PlaceFor(kind);
-            _isNew = true;
-            _openLooks.Clear();
-            ShowTask();
-        }
+        // ---------- one task (the menu is in GuidePage.Menu.cs) ----------
 
         void EditTask(int index)
         {
@@ -569,7 +552,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
         void ShowTask()
         {
             var input = GuideSession.View(_session.Table(_index));
-            Begin(View.Task, TaskQuestion(_draft.Kind), null);
+            var recipe = _draft.Advanced == null ? GuideCatalog.Find(_draft.Recipe) : null;
+            Begin(View.Task, recipe != null ? GuideCatalog.Label(recipe.Group) + ": " + recipe.Title : TaskQuestion(_draft.Kind), recipe == null ? null : recipe.Hint);
             if (input == null)
             {
                 Question.Children.Add(Text("Fix the step before this one first: " + _session.Problem(_index), ErrorBrush));
@@ -578,7 +562,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
             }
             RenderTask(input);
             // These answers can take several steps.
-            if (!GuideFiles.NeedsOther(_draft.Kind) && _draft.Kind != GuideTaskKind.Highlight)
+            if (_draft.Advanced == null && GuideCatalog.Find(_draft.Recipe) != null)
+                AddButton("All options...", false, () => { _draft.Recipe = ""; ChangedShape(); });
+            else if (!GuideFiles.NeedsOther(_draft.Kind) && _draft.Kind != GuideTaskKind.Highlight)
                 AddButton("Full editor...", false, OpenFullEditor);
             AddButton("Cancel", false, () => { CloseDraft(); ShowMenu(); });
             AddButton(_isNew ? "Add this step" : "Keep the change", true, () =>
@@ -591,6 +577,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 }
                 CommitDraft();
                 CloseDraft();
+                ForgetSearch();
                 ShowMenu();
             });
             ShowDraft();
@@ -678,7 +665,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 var def = _session.Draft(_index, _draft, out node);
                 var window = new Window
                 {
-                    Title = GuideWork.TaskLabel(_draft.Kind),
+                    Title = TaskTitle(_draft),
                     Owner = Window.GetWindow(this),
                     Width = 760,
                     Height = 660,
@@ -956,6 +943,9 @@ namespace OfficeWorkAssistant.Features.Pipeline
         void Begin(View view, string title, string hint)
         {
             _view = view;
+            ShareHeight(view == View.Menu);
+            Finder.Children.Clear();
+            Finder.Visibility = Visibility.Collapsed;
             Question.Children.Clear();
             Buttons.Children.Clear();
             Problem.Text = "";

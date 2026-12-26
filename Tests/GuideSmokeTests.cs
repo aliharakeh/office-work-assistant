@@ -699,7 +699,7 @@ internal static class GuideSmokeTests
             var session = (GuideSession)Field(page, "_session");
             var question = (StackPanel)Field(page, "Question");
             var buttons = (StackPanel)Field(page, "Buttons");
-            Call(page, "NewTask", GuideTaskKind.Highlight);
+            NewTask(page, GuideTaskKind.Highlight);
             Pump();
             var draft = (GuideTask)Field(page, "_draft");
             foreach (GuideMarkKind kind in Enum.GetValues(typeof(GuideMarkKind)))
@@ -732,13 +732,13 @@ internal static class GuideSmokeTests
             Check(session.Tasks.Count == 1, "Added: " + ((TextBlock)Field(page, "Problem")).Text);
             Same("...|.R.|YYY", Fills(session.Result), "Coloured by clicking");
             Picture(page, pictures, "s3-menu");
-            Call(page, "NewTask", GuideTaskKind.Format);
+            NewTask(page, GuideTaskKind.Format);
             Pump();
             Press(question, "+ Format a column");
             Press(question, "Change...");
             Picture(page, pictures, "s4-format");
             Call(page, "CloseDraft");
-            Call(page, "NewTask", GuideTaskKind.Chart);
+            NewTask(page, GuideTaskKind.Chart);
             Pump();
             All<CheckBox>(question)[0].IsChecked = true;
             Call(page, "ShowDraft");
@@ -1105,7 +1105,7 @@ internal static class GuideSmokeTests
             Check(session.Source.PerFile && session.Table(0) != null, "Two files are loaded, each on its own");
             Press(buttons, "Next: what to do");
             Picture(page, pictures, "m2-menu");
-            Call(page, "NewTask", GuideTaskKind.Filter);
+            NewTask(page, GuideTaskKind.Filter);
             Pump();
             All<ComboBox>(question)[0].SelectedIndex = 2;
             Pump();
@@ -1130,7 +1130,7 @@ internal static class GuideSmokeTests
             Pump();
             Press(buttons, "Next: what to do");
             Picture(page, pictures, "m5-two-files");
-            Call(page, "NewTask", GuideTaskKind.Compare);
+            NewTask(page, GuideTaskKind.Compare);
             Pump();
             Call(page, "OpenOther", b, null);
             Pump();
@@ -1143,7 +1143,7 @@ internal static class GuideSmokeTests
             Press(buttons, "Add this step");
             Check(session.Tasks.Count == 1, "The comparison is added: " + ((TextBlock)Field(page, "Problem")).Text);
             Same("Changed|Only in the first file|Only in the other file", Column(session.Result, "Comparison"), "Compared by clicking");
-            Call(page, "NewTask", GuideTaskKind.Lookup);
+            NewTask(page, GuideTaskKind.Lookup);
             Pump();
             Call(page, "OpenOther", b, null);
             Pump();
@@ -1171,7 +1171,7 @@ internal static class GuideSmokeTests
             Picture(page, pictures, "m7-lookup");
             Press(buttons, "Add this step");
             Check(session.Tasks.Count == 2, "The lookup is added: " + ((TextBlock)Field(page, "Problem")).Text);
-            Call(page, "NewTask", GuideTaskKind.AddRows);
+            NewTask(page, GuideTaskKind.AddRows);
             Pump();
             Call(page, "OpenOther", b, null);
             Pump();
@@ -1183,6 +1183,327 @@ internal static class GuideSmokeTests
             Picture(page, pictures, "m8-review");
             Press(buttons, "Run now");
             Check(File.Exists(session.Save.Path), "Run now wrote " + session.Save.Path);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // ---------- ready-made options ----------
+
+    static GuideRecipe Recipe(string id)
+    {
+        var recipe = GuideCatalog.Find(id);
+        Check(recipe != null, "No option " + id);
+        return recipe;
+    }
+
+    static GuideAsk AskOf(GuideRecipe recipe, string label)
+    {
+        var ask = recipe.Asks.Find(a => a.Label == label);
+        Check(ask != null, recipe.Id + " does not ask \"" + label + "\"");
+        return ask;
+    }
+
+    // Answers as label, value pairs; lists and ticks with | between them.
+    static GuideTask Ready(string id, DataTable here, DataTable there, string other, params string[] answers)
+    {
+        var recipe = Recipe(id);
+        var task = recipe.New(here);
+        if (GuideFiles.UsesOther(task)) task.Other = new LoadStepSettings { Path = other };
+        recipe.Prepare(task, here, there);
+        for (var i = 0; i < answers.Length; i += 2)
+        {
+            var ask = AskOf(recipe, answers[i]);
+            if (ask.Kind == GuideAskKind.Columns) ask.SetList(task, new List<string>(answers[i + 1].Split('|')), here, there);
+            else if (ask.Kind == GuideAskKind.Ticks) { ask.Test(task).Values.Clear(); ask.Test(task).Values.AddRange(answers[i + 1].Split('|')); }
+            else if (ask.Kind == GuideAskKind.Value || ask.Kind == GuideAskKind.Days)
+            {
+                while (ask.Test(task).Values.Count <= ask.At) ask.Test(task).Values.Add("");
+                ask.Test(task).Values[ask.At] = answers[i + 1];
+            }
+            else ask.Set(task, ask.Joint ? GuideFiles.JointName(here, there, answers[i + 1]) : answers[i + 1], here, there);
+        }
+        recipe.Prepare(task, here, there);
+        return task;
+    }
+
+    static void Recipes()
+    {
+        var day = DateTime.Today;
+        var hereTable = Table(new[] { "Order No", "Customer", "Status", "Qty", "Unit Price", "Order Date", "Due Date", "Email", "Notes" },
+            R("a1", "Ann Lee", "Open", 2.0, 10.0, day.AddDays(-40), day.AddDays(-3), "ann@x.com", null),
+            R("a2", "Bob Ray", "Closed", 1.0, 5.0, day.AddDays(-20), day.AddDays(-2), "bob@y.com", null),
+            R("a3", "Ann Lee", "Open", 4.0, 2.5, day.AddDays(-1), day.AddDays(3), "ann@x.com", null),
+            R("a4", "Cy Oh", "Held", 0.0, 8.0, day, null, "cy", null));
+        string here = Write(@"ready\A.xlsx", hereTable);
+        string there = Write(@"ready\B.xlsx", Table(new[] { "Order No", "Qty", "Paid", "Paid Date", "City" },
+            R("a1", 2.0, 5.0, day.AddDays(-9), "Oslo"), R("a1", 2.0, 6.0, day.AddDays(-5), "Rome"), R("a2", 7.0, 5.0, day.AddDays(-1), "Bonn"), R("b9", 1.0, 1.0, day, "Lima")));
+        hereTable = ExcelFile.Load(here, null).Table;
+        var thereTable = ExcelFile.Load(there, null).Table;
+
+        // Every option: found once by its id, understandable, and working on real data once its open questions are answered.
+        var ids = new HashSet<string>();
+        var titles = new HashSet<string>();
+        foreach (var recipe in GuideCatalog.All)
+        {
+            Check(ids.Add(recipe.Id), "Twice: " + recipe.Id);
+            Check(titles.Add(recipe.Group + recipe.Title), "Two options look the same: " + recipe.Title);
+            Check(recipe.Title.Length > 0 && recipe.Hint.Length > 0, recipe.Id + " needs a title and a hint");
+            Check(GuideCatalog.Search(recipe.Title, recipe.Group, false).Contains(recipe), "Its title finds " + recipe.Id);
+            if (recipe.Full) continue;
+            var task = Ready(recipe.Id, hereTable, thereTable, there);
+            foreach (var ask in recipe.Asks)
+            {
+                var table = ask.There ? thereTable : hereTable;
+                Func<GuideColumnType?, string, string> pick = (type, not) =>
+                {
+                    for (var i = 0; i < table.Columns.Count; i++)
+                        if ((type == null || GuideWork.ColumnType(table, i) == type) && ExcelFile.Header(table.Columns[i]) != not) return ExcelColumns.StableName(table, i);
+                    throw new Exception(recipe.Id + ": no column for " + ask.Label);
+                };
+                if (ask.Kind == GuideAskKind.Column && ask.Get(task).Length == 0) ask.Set(task, ask.Joint ? GuideFiles.JointName(hereTable, thereTable, pick(ask.Type, "")) : pick(ask.Type, ""), hereTable, thereTable);
+                else if (ask.Kind == GuideAskKind.Columns && ask.List(task).Count == 0)
+                {
+                    string one = pick(ask.Type, recipe.Kind == GuideTaskKind.Group ? "Customer" : "");
+                    var two = new List<string> { recipe.Kind == GuideTaskKind.Group && ask.Label == "One row for each" ? "Customer" : one };
+                    if (recipe.Kind == GuideTaskKind.Combine) two.Add("Customer");
+                    ask.SetList(task, two, hereTable, thereTable);
+                }
+                else if (ask.Kind == GuideAskKind.Ticks) ask.Test(task).Values.Add(ExcelFile.UniqueValues(hereTable, GuideWork.IndexOf(hereTable, ask.Test(task).Column))[0]);
+                else if (ask.Kind == GuideAskKind.Value && string.IsNullOrEmpty(ask.Test(task).Values[ask.At]))
+                    ask.Test(task).Values[ask.At] = ask.Type == GuideColumnType.Date ? ExpressionEngine.ToText(day) : ask.Type == GuideColumnType.Number ? "2" : "a";
+                else if (ask.Kind == GuideAskKind.Number && ask.Get(task).Length == 0) ask.Set(task, "20", hereTable, thereTable);
+                else if (ask.Kind == GuideAskKind.Text && ask.Get(task).Length == 0) ask.Set(task, "x", hereTable, thereTable);
+            }
+            foreach (var pair in task.Pairs)
+                if (pair.Left.Length == 0) pair.Left = pair.Right = "Qty";
+            recipe.Prepare(task, hereTable, thereTable);
+            var s = Session2(here);
+            s.Tasks.Insert(s.PlaceFor(recipe.Kind), task);
+            s.Refresh(1);
+            Check(s.FirstProblem() == null, recipe.Id + ": " + s.FirstProblem());
+            Check(GuideWork.Describe(task).Length > 0, recipe.Id + " has no description");
+            RunSaved(s);
+            if (recipe.OneTable) continue;
+            // The same on each of two files.
+            s = Many(LoadFolderOutput.PerFile, null, here, Write(@"ready\A2.xlsx", ExcelFile.Load(here, null).Table));
+            s.Tasks.Add(task);
+            s.Refresh(1);
+            Check(s.FirstProblem() == null, recipe.Id + " per file: " + s.FirstProblem());
+        }
+
+        Func<string, string[], DataTable> run = (id, answers) =>
+        {
+            var s = Session2(here);
+            Add(s, Ready(id, hereTable, thereTable, there, answers));
+            return s.Result;
+        };
+        Action<string, string, string, string[]> gives = (expected, id, column, answers) => Same(expected, Column(run(id, answers), column), id);
+        var none = new string[0];
+        // Matching columns are suggested, so these need no answer at all.
+        gives("a3|a4", "compare-a-only", "Order No", none);
+        gives("b9", "compare-b-only", "Order No", none);
+        gives("a1|a2", "compare-both", "Order No", none);
+        gives("a3|a4|b9", "compare-not-both", "Order No", none);
+        gives("Only in the first file|Only in the first file|Only in the other file", "compare-not-both", "Comparison", none);
+        gives("Same|Same|Only in the first file|Only in the first file|Only in the other file", "compare-marked", "Comparison", none);
+        gives("a2", "compare-changed", "Order No", none);
+        gives("a1", "compare-same", "Order No", none);
+        gives("a1", "compare-several", "Order No", none);
+        gives("6", "compare-one", "Qty difference", new[] { "Compare this column of A", "Qty", "with this column of B", "Qty" });
+        gives("Oslo|Bonn||", "fill-one", "City", new[] { "Which column of B?", "City" });
+        gives("Rome|Bonn||", "fill-last", "Last City", new[] { "Which column of B?", "City" });
+        gives("Oslo|Bonn", "fill-inner", "City", new[] { "Which column of B?", "City" });
+        gives("2|7||", "fill-one", "Qty (other file)", new[] { "Which column of B?", "Qty" });
+        gives("Oslo|Bonn|Not found|Not found", "fill-text", "City", new[] { "Which column of B?", "City" });
+        gives("11|5||", "fill-total", "Total Paid", new[] { "Which numbers of B?", "Paid" });
+        gives("Yes|Yes|No|No", "fill-exists", "In other file", none);
+        gives("2|1|0|0", "fill-count", "Rows in other file", none);
+        gives("Oslo, Rome|Bonn||", "fill-list", "All City", new[] { "Which column of B?", "City" });
+        gives("-1|0|2.5|8", "fill-left", "Left", new[] { "Number of A", "Unit Price", "minus the total of this column of B", "Paid" });
+        gives("10|5||", "fill-times", "Amount", new[] { "Number of A", "Qty", "times number of B", "Paid" });
+        gives("2|7|4|0", "fill-refresh", "Qty", none);
+        gives("2|7|4|0|1", "fill-sync", "Qty", none);
+        gives("Oslo|Bonn||", "fill-all", "City", none);
+        gives("a1|a2|a3|a4|b9", "rows-new", "Order No", none);
+        // Rows, dates, duplicates.
+        gives("a1|a3", "keep-values", "Order No", new[] { "Keep these", "Open" });
+        gives("a2|a4", "remove-values", "Order No", new[] { "Remove these", "Open" });
+        gives("a1|a2|a3", "remove-zero", "Order No", new[] { "Column", "Qty" });
+        gives("a4", "keep-missing", "Order No", new[] { "Which columns may not be empty?", "Due Date|Status" });
+        gives("a1|a2|a3", "keep-complete", "Order No", new[] { "Which columns must be filled in?", "Due Date|Status" });
+        gives("a1|a2|a3|a4", "remove-empty", "Order No", none);
+        gives("a1|a2", "date-overdue", "Order No", new[] { "Which date?", "Due Date" });
+        gives("a1", "date-overdue-open", "Order No", new[] { "Which date?", "Due Date", "These are done", "Closed" });
+        gives("a1", "date-older", "Order No", new[] { "Which date?", "Order Date", "Days", "30" });
+        gives("a4", "date-none", "Order No", new[] { "Which date?", "Due Date" });
+        gives("a3|a2|a4", "dup-newest", "Order No", new[] { "One row for each", "Customer", "Newest", "Order Date" });
+        gives("a1|a2|a4", "dup-smallest", "Order No", new[] { "One row for each", "Customer", "Smallest", "Qty" });
+        gives("a1|a3", "dup-show", "Order No", new[] { "Rows are the same when these are the same", "Customer" });
+        gives("2|1|1", "dup-count", "Times", new[] { "Rows are the same when these are the same", "Customer" });
+        // Totals.
+        gives("Ann Lee|Bob Ray|Cy Oh|Total", "total-each", "Customer", new[] { "For each", "Customer", "Add up", "Qty" });
+        gives("6|1|0|7", "total-each", "Sum of Qty", new[] { "For each", "Customer", "Add up", "Qty" });
+        gives("6|1", "top-each", "Sum of Qty", new[] { "For each", "Customer", "Add up", "Qty", "How many?", "2" });
+        gives("7", "total-all", "Sum of Qty", new[] { "Add up", "Qty" });
+        gives("6|1|0", "group-sum", "Qty", new[] { "One row for each", "Customer", "Add up", "Qty" });
+        gives("a1, a3|a2|a4", "group-list", "Order No", new[] { "One row for each", "Customer", "List the values of", "Order No" });
+        Check(run("profile", none).Rows.Count == 9, "A profile has a row per column");
+        // Columns, calculations, dates and text.
+        Check(run("columns-keep", new[] { "Keep these", "Qty|Status" }).Columns.Count == 2 && run("columns-remove", new[] { "Remove these", "Qty|Status" }).Columns.Count == 7, "Keep or remove columns");
+        Check(ExcelFile.Header(run("columns-front", new[] { "Put these first", "Qty|Status" }).Columns[1]) == "Status" && run("columns-front", new[] { "Put these first", "Qty" }).Columns.Count == 9, "Columns to the front");
+        Check(run("columns-empty", none).Columns.Count == 8, "The empty column goes");
+        gives("20|5|10|0", "calc-times", "Amount", none);
+        gives("12|6|6.5|8", "calc-sum", "Total", new[] { "Add up", "Qty|Unit Price" });
+        gives("6|3|3.25|4", "calc-average", "Average", new[] { "Average of", "Qty|Unit Price" });
+        gives("400|400|-37.5|", "calc-change", "Change %", new[] { "Old number", "Qty", "New number", "Unit Price" });
+        gives("8|4|2|6.4", "calc-without-tax", "Without tax", new[] { "Price with tax", "Unit Price", "Tax in %", "25" });
+        gives("Overdue|Overdue|On time|", "date-status", "Status 2", new[] { "Date", "Due Date" });
+        gives("40|20|1|0", "date-age", "Days ago", new[] { "Date", "Order Date" });
+        gives("Ann|Bob|Ann|Cy", "split-name", "First name", new[] { "Split", "Customer" });
+        gives("x.com|y.com|x.com|", "split-email", "Email domain", none);
+        gives("INV-a1|INV-a2|INV-a3|INV-a4", "text-prefix", "New value", new[] { "Column", "Order No", "Text before it", "INV-" });
+        gives("Unknown|Unknown|Unknown|Unknown", "if-empty", "Filled", new[] { "Column", "Notes" });
+        // Colours by ticks and by the other file.
+        Same("GGGGGGGGG|GGGGGGGGG|RRRRRRRRR|RRRRRRRRR", Fills(run("color-in-out", none)), "In and out");
+        Same("...Y.....|...R.....|...G.....|...R.....", Fills(run("color-lights", new[] { "In these columns", "Qty", "Green from", "4", "Yellow from", "2" })), "Traffic lights");
+
+        // Date ranges at their edges.
+        var month = new DateTime(day.Year, day.Month, 1);
+        var week = day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+        Func<GuideOp, DateTime, string> edges = (op, from) =>
+        {
+            DateTime to = op == GuideOp.NextMonth ? from.AddMonths(1) : op == GuideOp.LastYear ? from.AddYears(1) : from.AddDays(7);
+            return Rows(Table(new[] { "Id", "When" }, R("a", from.AddMinutes(-1)), R("b", from), R("c", to.AddMinutes(-1)), R("d", to), R("e", null), R("f", "n/a")), T("When", op), false);
+        };
+        Same("b|c", edges(GuideOp.LastWeek, week.AddDays(-7)), "Last week");
+        Same("b|c", edges(GuideOp.NextWeek, week.AddDays(7)), "Next week");
+        Same("b|c", edges(GuideOp.NextMonth, month.AddMonths(1)), "Next month");
+        Same("b|c", edges(GuideOp.LastYear, new DateTime(day.Year - 1, 1, 1)), "Last year");
+        var odd = Table(new[] { "Id", "V" }, R("a", 5.0), R("b", "n/a"), R("c", null), R("d", day), R("e", "7"));
+        Same("b|d", Rows(odd, T("V", GuideOp.NotNumber), false), "Not a number");
+        Check(Rows(odd, T("V", GuideOp.NotDate), false).StartsWith("a|b", StringComparison.Ordinal), "Not a date");
+        // Periods.
+        var dates = Table(new[] { "D", "N" }, R(new DateTime(2026, 1, 31), 1.0), R(new DateTime(2026, 3, 31), 2.0), R(new DateTime(2026, 4, 1), 4.0), R(new DateTime(2026, 12, 31), 8.0), R(null, 16.0));
+        Func<GuidePeriod, string> per = p => { var lookup = new RowLookup(dates); var list = new List<string>(); foreach (DataRow r in dates.Rows) { lookup.Row = r; list.Add(ExpressionEngine.ToText(ExpressionEngine.Evaluate(GuideTotals.PeriodFormula("$D", p), lookup.Find))); } return string.Join("|", list.ToArray()); };
+        Same("2026-Q1|2026-Q1|2026-Q2|2026-Q4|", per(GuidePeriod.Quarter), "Quarters");
+        Same("2026-01|2026-03|2026-04|2026-12|", per(GuidePeriod.Month), "Months");
+        Same("2026|2026|2026|2026|", per(GuidePeriod.Year), "Years");
+        Same("6 Saturday|2 Tuesday|3 Wednesday|4 Thursday|", per(GuidePeriod.Weekday), "Weekdays");
+        Same("26/01/2026|30/03/2026|30/03/2026|28/12/2026|", per(GuidePeriod.Week), "Weeks");
+
+        // Search: words in any order, other words for the same thing, topics, and what one result per file cannot do.
+        Check(GuideCatalog.Search("vlookup", null, false).Count > 3 && GuideCatalog.Search("month total", null, false).Exists(r => r.Id == "total-month"), "Search by other words");
+        Check(GuideCatalog.Search("DUPLICATES", GuideGroup.Colours, false).TrueForAll(r => r.Group == GuideGroup.Colours) && GuideCatalog.Search("zzz", null, false).Count == 0, "Search in a topic");
+        Check(!GuideCatalog.Search("", null, true).Exists(r => r.OneTable), "Options for one table");
+        Check(GuideCatalog.Groups(true)[0] == GuideGroup.Compare && GuideCatalog.Groups(false).Count == GuideCatalog.Groups(true).Count, "Topics");
+        // A question without an answer is named, not guessed.
+        string problem;
+        Check(Session2(here).Try(0, Ready("dup-first", hereTable, null, null), out problem) == null && problem.Contains("Tick at least one column"), "Unanswered: " + problem);
+        // An unsure guess stays open: two dates fit here.
+        Check(Ready("sort-large", Table(new[] { "Order No", "X", "Y" }, R(1.0, 2.0, 3.0)), null, null).Sorts[0].Column == "", "No guess between two numbers");
+        Check(Ready("sort-large", Table(new[] { "Order No", "X" }, R(1.0, 2.0)), null, null).Sorts[0].Column == "X", "The only number that is no code");
+    }
+
+    static void RecipePage(string pictures)
+    {
+        string a = Write(@"cards\Old.xlsx", Table(new[] { "Order No", "Customer", "Amount", "Due Date" }, R("1", "Ann", 5.0, DateTime.Today.AddDays(-2)), R("2", "Bob", 6.0, DateTime.Today.AddDays(4)), R("3", "Ann", 7.0, DateTime.Today)));
+        string b = Write(@"cards\New.xlsx", Table(new[] { "Order No", "Amount" }, R("2", 6.5), R("3", 7.0), R("4", 9.0)));
+        var page = new GuidePage();
+        var window = new Window { Content = new Frame { Content = page }, Width = 1180, Height = 760, Left = -5000, Top = 0, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        window.Show();
+        Pump();
+        try
+        {
+            var session = (GuideSession)Field(page, "_session");
+            var question = (StackPanel)Field(page, "Question");
+            var finder = (StackPanel)Field(page, "Finder");
+            var buttons = (StackPanel)Field(page, "Buttons");
+            var preview = (DataGrid)Field(page, "Preview");
+            Func<string, Button> option = id => All<Button>(question).Find(x => Equals(x.Tag, id));
+            Action<string> click = id => { Check(option(id) != null, "Not in the menu: " + id); option(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); };
+            Call(page, "OpenFile", a);
+            Pump();
+            Card(page, "Two Excel files").IsChecked = true;
+            Pump();
+            Call(page, "OpenSecond", b);
+            Picture(page, pictures, "c1-two-files");
+            Press(buttons, "Next: what to do");
+            Picture(page, pictures, "c2-menu");
+            Check(All<Button>(question).Count == GuideCatalog.All.Count, "Every option is a card");
+            // The second file and its matching column are known already: one click and a result.
+            click("compare-a-only");
+            Picture(page, pictures, "c3-a-only");
+            Check(preview.Items.Count == 1 && ((TextBlock)Field(page, "Problem")).Text == "", "Rows only A has, without a question");
+            Press(buttons, "Cancel");
+            click("compare-b-only");
+            Check(preview.Items.Count == 1, "Rows only B has");
+            Press(buttons, "Cancel");
+            click("compare-both");
+            Check(preview.Items.Count == 2, "Rows both have");
+            Press(question, "Swap the two files");
+            Check(session.Source.File.Path == b && preview.Items.Count == 2, "Swapped inside a ready-made option");
+            Press(question, "Swap the two files");
+            Press(buttons, "Add this step");
+            Check(session.Tasks.Count == 1 && session.Result.Rows.Count == 2, "Added");
+
+            // A special way to match stays with its own option.
+            click("fill-band");
+            var band = (GuideTask)Field(page, "_draft");
+            Check(band.Pairs.Count == 1 && band.Pairs[0].Op == GuidePairOp.AtLeast, "A band matches from a number on");
+            band.Pairs[0].Left = band.Pairs[0].Right = "Amount";
+            Press(buttons, "Cancel");
+            click("compare-both");
+            Check(((GuideTask)Field(page, "_draft")).Pairs[0].Op == GuidePairOp.Same && ((GuideTask)Field(page, "_draft")).Pairs[0].Left == "Order No", "The next option matches by the key again");
+            Press(buttons, "Cancel");
+
+            // Search and topics.
+            All<TextBox>(finder)[0].Text = "overdue";
+            Pump();
+            Picture(page, pictures, "c4-search");
+            Check(option("date-overdue") != null && option("color-overdue") != null && option("sort-az") == null, "Search");
+            All<RadioButton>(finder).Find(r => Equals(r.Content, "Rows by date")).IsChecked = true;
+            Pump();
+            Check(option("date-overdue") != null && option("color-overdue") == null, "Search in a topic");
+            All<TextBox>(finder)[0].Text = "vlookup";
+            Pump();
+            Press(question, "Search in all topics");
+            Check(option("fill-one") != null, "Search everywhere");
+            Press(finder, "Clear");
+            Check(All<Button>(question).Count == GuideCatalog.All.Count, "Cleared");
+
+            // A few columns to choose, then reopen, then every question.
+            click("total-each");
+            Picture(page, pictures, "c5-total");
+            Press(buttons, "Add this step");
+            Same("7|6|13", Column(session.Result, "Sum of Amount"), "Totals by clicking");
+            Call(page, "EditTask", 1);
+            Pump();
+            Check(All<ComboBox>(question).Count == 2 && All<ComboBox>(question)[0].SelectedIndex == 1, "Reopened with its few questions");
+            Press(buttons, "All options...");
+            Check(All<ComboBox>(question).Count > 4, "Every question");
+            Picture(page, pictures, "c6-all-options");
+            Press(buttons, "Keep the change");
+            Same("7|6|13", Column(session.Result, "Sum of Amount"), "The same answers");
+            click("color-due");
+            Check(((GuideTask)Field(page, "_draft")).Kind == GuideTaskKind.Highlight, "Colours");
+            Call(page, "CloseDraft");
+            Call(page, "ShowMenu");
+            click("chart-column");
+            Press(buttons, "Add this step");
+            Check(session.Tasks.Count == 3, "Chart of the totals: " + ((TextBlock)Field(page, "Problem")).Text);
+
+            // Every option opens without an error message and without leaving the page.
+            foreach (var recipe in GuideCatalog.All)
+            {
+                Call(page, "NewTask", recipe);
+                Pump();
+                Check(((TextBlock)Field(page, "Problem")).Text == "", recipe.Id + " complains before an answer");
+                Check(question.Children.Count > 1, recipe.Id + " shows nothing");
+            }
+            Call(page, "CloseDraft");
         }
         finally
         {
@@ -1221,6 +1542,18 @@ internal static class GuideSmokeTests
             list.AddRange(All<T>(d));
         }
         return list;
+    }
+
+    // The blank task of a kind, with every question.
+    static void NewTask(GuidePage page, GuideTaskKind kind)
+    {
+        foreach (var recipe in GuideCatalog.All)
+            if (recipe.Kind == kind && recipe.Full && recipe.Start == null && recipe.Id.StartsWith("own-", StringComparison.Ordinal))
+            {
+                Call(page, "NewTask", recipe);
+                return;
+            }
+        throw new Exception("No blank option for " + kind);
     }
 
     static RadioButton Card(GuidePage page, string text)
@@ -1283,7 +1616,7 @@ internal static class GuideSmokeTests
             // Every question opens, stays inside the page at its narrowest, and is not an error before it is answered.
             foreach (GuideTaskKind kind in Enum.GetValues(typeof(GuideTaskKind)))
             {
-                Call(page, "NewTask", kind);
+                NewTask(page, kind);
                 Picture(page, pictures, "3-" + kind);
                 Check(((TextBlock)Field(page, "Problem")).Text == "", kind + " complains before an answer");
                 Check(question.Children.Count > 1, kind + " asks nothing");
@@ -1291,7 +1624,7 @@ internal static class GuideSmokeTests
             }
             foreach (GuideCalcType type in Enum.GetValues(typeof(GuideCalcType)))
             {
-                Call(page, "NewTask", GuideTaskKind.Calculate);
+                NewTask(page, GuideTaskKind.Calculate);
                 ((GuideTask)Field(page, "_draft")).Calc.Type = type;
                 Call(page, "ShowTask");
                 Picture(page, pictures, "4-" + type);
@@ -1299,7 +1632,7 @@ internal static class GuideSmokeTests
             }
 
             // Answer by clicking: keep the open orders.
-            Call(page, "NewTask", GuideTaskKind.Filter);
+            NewTask(page, GuideTaskKind.Filter);
             Pump();
             var column = All<ComboBox>(question)[0];
             column.SelectedIndex = 5;
@@ -1314,7 +1647,7 @@ internal static class GuideSmokeTests
             Check(session.Tasks.Count == 1 && session.Result.Rows.Count == 1, "The step is added");
 
             // A calculated column.
-            Call(page, "NewTask", GuideTaskKind.Calculate);
+            NewTask(page, GuideTaskKind.Calculate);
             Pump();
             All<TextBox>(question)[0].Text = "Total";
             var boxes = All<ComboBox>(question);
@@ -1371,19 +1704,35 @@ internal static class GuideSmokeTests
         Directory.CreateDirectory(_folder);
         try
         {
-            Engine();
-            Conditions();
-            Calculations();
-            Flow();
-            SavedText();
-            Order();
-            RunList(args.Length > 0 ? args[0] : null);
-            ManyFiles();
-            Styles();
-            StylePage(args.Length > 0 ? args[0] : null);
-            PageFlow(args.Length > 0 ? args[0] : null);
-            ManyPage(args.Length > 0 ? args[0] : null);
-            Console.WriteLine("Passed " + _checks + " Guided mode checks.");
+            string pictures = args.Length > 0 && args[0].Length > 1 ? args[0] : null;
+            // RunGuideTests.ps1 runs the parts next to each other; without a name all of them run.
+            string part = args.Length > 1 ? args[1] : null;
+            if (part == null || part == "logic")
+            {
+                Engine();
+                Conditions();
+                Calculations();
+                Flow();
+                SavedText();
+                Order();
+                ManyFiles();
+            }
+            if (part == null || part == "options")
+                Recipes();
+            if (part == null || part == "styles")
+            {
+                Styles();
+                StylePage(pictures);
+                RunList(pictures);
+            }
+            if (part == null || part == "pages")
+            {
+                PageFlow(pictures);
+                ManyPage(pictures);
+            }
+            if (part == null || part == "menu")
+                RecipePage(pictures);
+            Console.WriteLine("Passed " + _checks + " Guided mode checks" + (part == null ? "." : " (" + part + ")."));
             return 0;
         }
         catch (Exception ex)

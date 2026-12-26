@@ -10,8 +10,10 @@ using OfficeWorkAssistant.Expressions;
 using OfficeWorkAssistant.Features.ArrangeColumns;
 using OfficeWorkAssistant.Features.CleanText;
 using OfficeWorkAssistant.Features.FilterSort;
+using OfficeWorkAssistant.Features.GroupRows;
 using OfficeWorkAssistant.Features.RemoveDuplicates;
 using OfficeWorkAssistant.Features.SplitCombine;
+using OfficeWorkAssistant.Features.Summarize;
 using SortKey = OfficeWorkAssistant.Features.FilterSort.SortKey;
 
 namespace OfficeWorkAssistant.Features.Pipeline
@@ -40,6 +42,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideTaskKind.Highlight: return "What should be coloured, and when?";
                 case GuideTaskKind.Format: return "How should the sheet look?";
                 case GuideTaskKind.Chart: return "Which chart do you want?";
+                case GuideTaskKind.Summarize: return "What do you want to add up or count?";
+                case GuideTaskKind.Group: return "Which rows become one?";
                 default: return "What do you want to compare?";
             }
         }
@@ -53,6 +57,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 row.Children.Add(SmallButton("Open the full editor...", OpenFullEditor));
                 row.Children.Add(SmallButton("Answer the questions instead", () => { _draft.Advanced = null; ChangedShape(); }));
                 Question.Children.Add(row);
+                return;
+            }
+            var recipe = GuideCatalog.Find(_draft.Recipe);
+            if (recipe != null)
+            {
+                RenderRecipe(recipe, input);
                 return;
             }
             switch (_draft.Kind)
@@ -70,6 +80,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 case GuideTaskKind.Highlight: RenderHighlight(input); break;
                 case GuideTaskKind.Format: RenderFormat(input); break;
                 case GuideTaskKind.Chart: RenderChart(input); break;
+                case GuideTaskKind.Summarize: RenderSummary(input); break;
+                case GuideTaskKind.Group: RenderGroup(input); break;
                 default: RenderCompare(input); break;
             }
         }
@@ -166,7 +178,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 test.Values.Add("");
             string value = test.Values[at];
             Action<string> set = text => { test.Values[at] = text; Changed(); };
-            if (test.Op == GuideOp.LastDays || test.Op == GuideOp.NextDays)
+            if (GuideFormulas.CountsDays(test.Op))
             {
                 int days;
                 if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out days))
@@ -249,7 +261,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
             var columns = _draft.Columns.Columns;
             columns.RemoveAll(c => GuideWork.IndexOf(input, c.Source) < 0);
             bool any = columns.Count > 0;
-            bool dropped = columns.Exists(c => !c.Keep);
+            // Only dropped columns in the list: the rest stays.
+            bool dropped = columns.Exists(c => !c.Keep) && columns.Exists(c => c.Keep);
             for (var i = 0; i < input.Columns.Count; i++)
             {
                 int at = i;
@@ -417,6 +430,110 @@ namespace OfficeWorkAssistant.Features.Pipeline
             Question.Children.Add(name);
             Question.Children.Add(Tick("Skip empty cells", combine.SkipBlanks, on => { combine.SkipBlanks = on; Changed(); }));
             Question.Children.Add(Tick("Remove the original columns", combine.RemoveSources, on => { combine.RemoveSources = on; Changed(); }));
+        }
+
+        // ---------- totals ----------
+
+        void RenderSummary(DataTable input)
+        {
+            var summary = _draft.Summary;
+            Question.Children.Add(Cards(new[] { SummarizeMode.Summary, SummarizeMode.ColumnProfile }, m => m == SummarizeMode.Summary ? "Totals" : "What is in every column",
+                summary.Mode, m => { summary.Mode = m; ChangedShape(); }));
+            if (summary.Mode == SummarizeMode.ColumnProfile)
+                return;
+            var group = Row("One row for each");
+            group.Children.Add(ColumnBox(input, summary.GroupBy, name =>
+            {
+                summary.GroupBy = name;
+                if (GuideWork.ColumnType(input, GuideWork.IndexOf(input, name)) != GuideColumnType.Date)
+                    _draft.Period = GuidePeriod.None;
+                ChangedShape();
+            }));
+            int index = GuideWork.IndexOf(input, summary.GroupBy);
+            if (index >= 0 && (_draft.Period != GuidePeriod.None || GuideWork.ColumnType(input, index) == GuideColumnType.Date))
+                group.Children.Add(Pick((GuidePeriod[])Enum.GetValues(typeof(GuidePeriod)), p => p == GuidePeriod.None ? "each date" : p == GuidePeriod.Weekday ? "day of the week"
+                    : p.ToString().ToLowerInvariant(), _draft.Period, 120, p => { _draft.Period = p; Changed(); }));
+            if (summary.GroupBy.Length > 0)
+                group.Children.Add(SmallButton("None", () => { summary.GroupBy = ""; _draft.Period = GuidePeriod.None; ChangedShape(); }));
+            else
+                group.Children.Add(Label("(blank = one row for everything)"));
+            Question.Children.Add(group);
+            var split = Row("A column for each");
+            split.Children.Add(ColumnBox(input, summary.SplitBy, name => { summary.SplitBy = name; ChangedShape(); }));
+            if (summary.SplitBy.Length > 0)
+                split.Children.Add(SmallButton("None", () => { summary.SplitBy = ""; ChangedShape(); }));
+            else
+                split.Children.Add(Label("(blank = none)"));
+            Question.Children.Add(split);
+
+            Ask("What should be worked out?");
+            if (summary.Values.Count == 0)
+                summary.Values.Add(new SummaryValue());
+            foreach (var one in summary.Values)
+            {
+                var value = one;
+                var row = Row(null);
+                row.Children.Add(Pick((SummaryFunction[])Enum.GetValues(typeof(SummaryFunction)), GuideTotals.FunctionLabel, value.Function, 170, f => { value.Function = f; ChangedShape(); }));
+                if (value.Function != SummaryFunction.CountRows)
+                    row.Children.Add(ColumnBox(input, value.Column, name => { value.Column = name; Changed(); }));
+                row.Children.Add(Label("named"));
+                row.Children.Add(TextField(value.Header, 120, t => { value.Header = t; Changed(); }));
+                if (summary.Values.Count > 1)
+                    row.Children.Add(SmallButton("Remove", () => { summary.Values.Remove(value); ChangedShape(); }));
+                Question.Children.Add(row);
+            }
+            var add = Row(null);
+            add.Children.Add(SmallButton("+ Something else", () => { summary.Values.Add(new SummaryValue()); ChangedShape(); }));
+            Question.Children.Add(add);
+
+            var order = Row("Order");
+            order.Children.Add(Pick((SummarySort[])Enum.GetValues(typeof(SummarySort)), s => s == SummarySort.None ? "as they come" : s == SummarySort.GroupAscending ? "by name or date, up"
+                : s == SummarySort.GroupDescending ? "by name or date, down" : s == SummarySort.ValueAscending ? "smallest first" : "largest first", summary.Sort, 160, s => { summary.Sort = s; Changed(); }));
+            order.Children.Add(Label("only the first"));
+            order.Children.Add(NumberBox(summary.Top, 0, 1000000, n => { summary.Top = n; Changed(); }));
+            order.Children.Add(Label("(0 = all)"));
+            Question.Children.Add(order);
+            Question.Children.Add(Tick("Add a row with the total of everything", summary.TotalRow, on => { summary.TotalRow = on; Changed(); }));
+        }
+
+        void RenderGroup(DataTable input)
+        {
+            var group = _draft.Group;
+            Ask("One row for each");
+            Question.Children.Add(ColumnTicks(input, group.Keys, ChangedShape));
+            var by = Row("Keep the whole row with the");
+            by.Children.Add(Pick(new[] { false, true }, x => x ? "smallest / oldest" : "largest / newest", _draft.PickSmallest, 130, x => { _draft.PickSmallest = x; Changed(); }));
+            by.Children.Add(ColumnBox(input, _draft.PickBy, name => { _draft.PickBy = name; ChangedShape(); }));
+            if (_draft.PickBy.Length > 0)
+                by.Children.Add(SmallButton("None: a rule for each column", () => { _draft.PickBy = ""; ChangedShape(); }));
+            else
+                by.Children.Add(Label("(blank = a rule for each column)"));
+            Question.Children.Add(by);
+            if (_draft.PickBy.Length == 0)
+            {
+                Ask("What should the other columns show?");
+                var rules = new List<GroupRule> { GroupRule.FirstNonBlank, GroupRule.LastNonBlank, GroupRule.Sum, GroupRule.Average, GroupRule.Min, GroupRule.Max,
+                    GroupRule.JoinDistinct, GroupRule.Join, GroupRule.Count, GroupRule.CountDistinct, GroupRule.Drop };
+                for (var i = 0; i < input.Columns.Count; i++)
+                {
+                    int at = i;
+                    if (group.Keys.Exists(k => GuideWork.IndexOf(input, k) == at))
+                        continue;
+                    var column = group.Columns.Find(c => GuideWork.IndexOf(input, c.Column) == at);
+                    var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
+                    var pick = Pick(rules, GuideTotals.RuleLabel, column == null ? group.DefaultRule : column.Rule, 180, r =>
+                    {
+                        group.Columns.RemoveAll(c => GuideWork.IndexOf(input, c.Column) == at);
+                        group.Columns.Add(new GroupColumn { Column = ExcelColumns.StableName(input, at), Rule = r });
+                        Changed();
+                    });
+                    DockPanel.SetDock(pick, Dock.Right);
+                    row.Children.Add(pick);
+                    row.Children.Add(Label(ColumnLabel(input, i)));
+                    Question.Children.Add(row);
+                }
+            }
+            Question.Children.Add(Tick("Add a column that counts the rows", group.CountHeader.Length > 0, on => { group.CountHeader = on ? "Rows" : ""; Changed(); }));
         }
 
         // ---------- a new column ----------
@@ -611,16 +728,17 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return label + (sample.Length == 0 ? "" : "   (" + sample + ")");
         }
 
-        static ComboBox ColumnBox(DataTable table, string name, Action<string> set)
+        // first: leaves out the columns before it.
+        static ComboBox ColumnBox(DataTable table, string name, Action<string> set, int first = 0)
         {
             var box = new ComboBox { Width = 250, Margin = new Thickness(0, 0, 8, 6), HorizontalAlignment = HorizontalAlignment.Left };
-            for (var i = 0; i < table.Columns.Count; i++)
+            for (var i = first; i < table.Columns.Count; i++)
                 box.Items.Add(ColumnLabel(table, i));
-            box.SelectedIndex = GuideWork.IndexOf(table, name);
+            box.SelectedIndex = Math.Max(GuideWork.IndexOf(table, name) - first, -1);
             box.SelectionChanged += (s, e) =>
             {
                 if (box.SelectedIndex >= 0)
-                    set(ExcelColumns.StableName(table, box.SelectedIndex));
+                    set(ExcelColumns.StableName(table, box.SelectedIndex + first));
             };
             return box;
         }
@@ -682,13 +800,15 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return new ScrollViewer { Content = panel, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 6) };
         }
 
-        static FrameworkElement ColumnTicks(DataTable table, List<string> names, Action changed)
+        // fits: the columns worth offering; ticked ones always are.
+        static FrameworkElement ColumnTicks(DataTable table, List<string> names, Action changed, Predicate<int> fits = null)
         {
             // Names that are gone cannot be unticked here, so let go of them.
             names.RemoveAll(n => GuideWork.IndexOf(table, n) < 0);
             var indexes = new List<int>();
             for (var i = 0; i < table.Columns.Count; i++)
-                indexes.Add(i);
+                if (fits == null || fits(i) || names.Exists(n => GuideWork.IndexOf(table, n) == i))
+                    indexes.Add(i);
             return TickList(indexes, i => ColumnLabel(table, i), i => names.Exists(n => GuideWork.IndexOf(table, n) == i), (i, on) =>
             {
                 names.RemoveAll(n => GuideWork.IndexOf(table, n) == i);

@@ -46,6 +46,34 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- A topic to filter by. -->
+        <Style x:Key="TopicChip" TargetType="RadioButton">
+            <Setter Property="Margin" Value="0,0,5,5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Chip" Background="#F4F6F8" BorderBrush="#CFD8DC" BorderThickness="1" CornerRadius="10" Padding="9,2">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="#E3F2FD" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="#1E88E5" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="#1E88E5" />
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="#1565C0" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Something to do next. -->
         <Style x:Key="TaskCard" TargetType="Button">
             <Setter Property="Width" Value="250" />
@@ -109,9 +137,9 @@
 
             <Grid Grid.Column="2">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="3*" MinHeight="200" />
+                    <RowDefinition x:Name="QuestionRow" Height="3*" MinHeight="200" />
                     <RowDefinition Height="6" />
-                    <RowDefinition Height="2*" MinHeight="90" />
+                    <RowDefinition x:Name="PreviewRow" Height="2*" MinHeight="90" />
                 </Grid.RowDefinitions>
 
                 <Border Background="White" BorderBrush="#DDE3E8" BorderThickness="1" CornerRadius="4">
@@ -122,6 +150,8 @@
                                 <TextBlock x:Name="Problem" Foreground="#C62828" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </DockPanel>
                         </Border>
+                        <!-- Search and topics stay in view above the options. -->
+                        <StackPanel x:Name="Finder" DockPanel.Dock="Top" Margin="12,12,12,0" Visibility="Collapsed" />
                         <ScrollViewer x:Name="QuestionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="Question" Margin="12" />
                         </ScrollViewer>

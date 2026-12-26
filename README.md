@@ -8,15 +8,26 @@ A switch at the top of the window moves between them: **Guided** to get a pipeli
 
 ### Guided mode
 
-Guided mode builds a pipeline from answers, so you do not need to know the steps or write formulas. Choose your Excel files, pick what you want to do, and answer a few questions by clicking. The result shows below as you go, worked out on your own data, and nothing is written until you run it.
+Guided mode builds a pipeline from answers, so you do not need to know the steps or write formulas. Choose your Excel files, click a ready-made option, and pick the columns it asks for. The result shows below as you go, worked out on your own data, and nothing is written until you run it.
 
 Start from:
 
 - **One Excel file.**
 - **Several Excel files**, or **All Excel files in a folder**. Either do the same work on each file, which gives one result per file, or put all their rows into one table, with a column that names the file. Read the first sheet, a named one or every sheet. The preview shows all files together, and a file that lacks a column you use is named.
-- **Two Excel files**, to fill one from the other, add rows or compare. **Swap the two files** turns them around.
+- **Two Excel files**, A and B, to fill one from the other, add rows or compare. Choose both at the start; the options with two files then come first. **Swap the two files** turns them around.
 
-You can add as many of these as you like, change, reorder or remove them later:
+The menu has more than 250 ready-made options in topics. Pick a topic, or type in **Search**: it also knows other words for the same thing, such as vlookup, sumif, pivot or missing.
+
+- **Compare two files**: in A but not in B, in B but not in A, in both, not in both, every row marked, changed values (with the difference, or above a limit), rows that did not change, and more
+- **Fill from another file**: one or several columns, update or fill empty cells, yes / no, count, total, average, latest date, what is left after payments, bands, words inside a text
+- **Add rows from another file**, **Keep or remove rows**, **Rows by date** (overdue, due soon, last month, ...), **Duplicates**, **Sort**, **Columns**, **Clean up**
+- **Totals and groups**: totals, counts and averages for each value, per week, month, quarter or year, top 10, tables of rows by columns, repeated rows merged into one
+- **Calculate**, **Work with dates**, **Work with text**: each adds or splits columns
+- **Colours**, **Format** and **Charts**: how the result looks
+
+An option asks only for its columns and values. Columns that can be told from the data are filled in already, so check them; when unsure it leaves the question open. The other file and its matching columns are remembered for the next option. **All options...** shows every question with the choices made so far, and the last card or cards of each topic (**My own ...**) start from there.
+
+You can add as many steps as you like, and change, reorder or remove them later. With every question shown, you can:
 
 - keep or remove rows: the tests fit the column (its own values as ticks, more or less than for numbers, today / this month / the last 7 days for dates), all or any of them, or against another column
 - sort, choose, reorder and rename columns
@@ -24,7 +35,8 @@ You can add as many of these as you like, change, reorder or remove them later:
 - add a calculated column: math and percentages with rounding, dates, text, if / then / else, or your own formula
 - fill columns from another file (or another sheet): any number of columns, new or already here, each with a value, total, average, smallest, largest, count or list of the matching rows, or a calculation with columns of both files. Each can depend on a condition on either file, fill only empty cells, and show a text when nothing matches. Rows without a match can be removed, and rows only the other file has can be added
 - add rows from another file: all of them, or only the ones not here yet, with columns joined by name or as you choose
-- compare with another file: all differences in one list, marked as changed or only in one of the files, or just the changed, missing, extra or common rows. Columns can have different names, small number differences can be ignored, and the difference can be shown
+- totals per group: any number of sums, counts, averages, smallest and largest values for each value of a column or each week, month, quarter, year or weekday, with a column for each value of another one, the first few only, and a total row; or one row for each key, with a rule for every other column
+- compare with another file: all differences in one list, marked as changed or only in one of the files, or just the changed, unchanged, missing, extra, common or repeated rows. Columns can have different names, small number differences can be ignored, and the difference can be shown
 
 Rows of two files belong together when chosen columns are the same (ignoring case and spaces around them), the same apart from symbols, the same number, or one contains, starts with, or is at least or at most the other. Use several pairs (all, or any one of them), go row by row, or write a formula. A blank never matches. The page says how many rows have a match.
 
@@ -40,7 +52,7 @@ Colours, formats and charts need a new file or a new sheet; the original sheet d
 
 The result goes to a new file, a new sheet, or back into the original sheet. With one result per file it goes to a new file each (`result-January.xlsx`) or back into each original. On the last page you can run it at once, save it for Run mode (and tick what may be changed there each time), or open it in Builder. Saved pipelines are ordinary pipelines. Guided mode cannot reopen a saved pipeline yet: change it in Builder.
 
-If the files change every time, start from a folder: Run mode then only asks for the folder, while a list of picked files is typed there. For groups and totals, file actions and PDFs, use Builder.
+If the files change every time, start from a folder: Run mode then only asks for the folder, while a list of picked files is typed there. For file actions and PDFs, use Builder.
 
 ### Builder mode
 
@@ -339,7 +351,7 @@ The Guided mode smoke checks can be run after building Release.
 powershell -NoProfile -File Tests\RunGuideTests.ps1
 ```
 
-They cover `$[Header]` names and `ROUND`, every condition and calculation Guided mode can make, a full set of answers saved, loaded and run on a file with moved columns, updating the original sheet, several files handled one by one or together, every lookup and comparison, which cells every highlight rule colours, and clicking through the page. `-Pictures <folder>` also saves pictures of the page.
+They cover `$[Header]` names and `ROUND`, every condition and calculation Guided mode can make, a full set of answers saved, loaded and run on a file with moved columns, updating the original sheet, several files handled one by one or together, every ready-made option on sample data (one file and one result per file), search, every lookup and comparison, which cells every highlight rule colours, and clicking through the page. `-Pictures <folder>` also saves pictures of the page.
 
 The Run mode smoke checks can be run after building Release.
 

@@ -308,7 +308,13 @@
     <Compile Include="Features\Pipeline\GuidePage.Other.cs">
       <DependentUpon>GuidePage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Features\Pipeline\GuidePage.Menu.cs">
+      <DependentUpon>GuidePage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Features\Pipeline\GuideWork.cs" />
+    <Compile Include="Features\Pipeline\GuideCatalog.cs" />
+    <Compile Include="Features\Pipeline\GuideRecipes.cs" />
+    <Compile Include="Features\Pipeline\GuideTotals.cs" />
     <Compile Include="Features\Pipeline\GuideFormulas.cs" />
     <Compile Include="Features\Pipeline\GuideFiles.cs" />
     <Compile Include="Features\Pipeline\GuideStyles.cs" />
