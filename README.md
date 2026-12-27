@@ -25,6 +25,8 @@ The menu has more than 250 ready-made options in topics. Pick a topic, or type i
 - **Calculate**, **Work with dates**, **Work with text**: each adds or splits columns
 - **Colours**, **Format** and **Charts**: how the result looks
 
+Every option has a small picture of what it does, a few cells before and after: green stays or is new, struck out is removed, blue is what you choose, yellow is changed and purple comes from file B. The picture also shows in the list of your steps. Topics, steps and the choices at the start have an icon.
+
 An option asks only for its columns and values. Columns that can be told from the data are filled in already, so check them; when unsure it leaves the question open. The other file and its matching columns are remembered for the next option. **All options...** shows every question with the choices made so far, and the last card or cards of each topic (**My own ...**) start from there.
 
 You can add as many steps as you like, and change, reorder or remove them later. With every question shown, you can:

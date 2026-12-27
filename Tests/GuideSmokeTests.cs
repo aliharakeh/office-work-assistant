@@ -1252,6 +1252,9 @@ internal static class GuideSmokeTests
             Check(titles.Add(recipe.Group + recipe.Title), "Two options look the same: " + recipe.Title);
             Check(recipe.Title.Length > 0 && recipe.Hint.Length > 0, recipe.Id + " needs a title and a hint");
             Check(GuideCatalog.Search(recipe.Title, recipe.Group, false).Contains(recipe), "Its title finds " + recipe.Id);
+            Check(GuidePictures.Has(recipe.Id), "No picture for " + recipe.Id + ": add a line to GuidePictures.List.cs");
+            var picture = GuidePictures.Create(recipe.Id, 48);
+            Check(picture.Source.Width <= 300 && picture.Source.Height <= 66, "The picture of " + recipe.Id + " is too large to read: " + picture.Source.Width + " x " + picture.Source.Height);
             if (recipe.Full) continue;
             var task = Ready(recipe.Id, hereTable, thereTable, there);
             foreach (var ask in recipe.Asks)
@@ -1293,6 +1296,9 @@ internal static class GuideSmokeTests
             s.Refresh(1);
             Check(s.FirstProblem() == null, recipe.Id + " per file: " + s.FirstProblem());
         }
+
+        foreach (var name in GuidePictures.Names)
+            Check(name == "legend" || ids.Contains(name), "A picture without an option: " + name);
 
         Func<string, string[], DataTable> run = (id, answers) =>
         {

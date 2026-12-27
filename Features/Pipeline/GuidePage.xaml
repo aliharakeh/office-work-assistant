@@ -28,9 +28,19 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Card" Background="White" BorderBrush="#CFD8DC" BorderThickness="2" CornerRadius="4" Padding="10,6">
-                            <ContentPresenter VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal">
+                                <!-- The icon is the Tag, if there is one. -->
+                                <Viewbox x:Name="Icon" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center">
+                                    <Path Width="24" Height="24" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="#1E88E5"
+                                          StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Viewbox>
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="{x:Null}">
+                                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Card" Property="Background" Value="#F1F6FB" />
                             </Trigger>
@@ -55,9 +65,19 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Chip" Background="#F4F6F8" BorderBrush="#CFD8DC" BorderThickness="1" CornerRadius="10" Padding="9,2">
-                            <ContentPresenter VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal">
+                                <!-- The icon is the Tag, if there is one. -->
+                                <Viewbox x:Name="Icon" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center">
+                                    <Path Width="24" Height="24" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{TemplateBinding Foreground}"
+                                          StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Viewbox>
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="{x:Null}">
+                                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Chip" Property="Background" Value="#E3F2FD" />
                             </Trigger>

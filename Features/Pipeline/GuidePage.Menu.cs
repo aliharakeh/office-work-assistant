@@ -80,6 +80,10 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 if (GuideCatalog.Search("", group, _session.Source.PerFile).Count > 0)
                     topics.Children.Add(Topic(group, GuideCatalog.Label(group), set));
             Finder.Children.Add(topics);
+            // What the colours in the pictures mean.
+            var legend = GuidePictures.Create("legend", 20);
+            legend.Margin = new Thickness(0, 3, 0, 0);
+            Finder.Children.Add(legend);
 
             _found = new StackPanel();
             Question.Children.Add(_found);
@@ -96,7 +100,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
         RadioButton Topic(GuideGroup? group, string label, string set)
         {
-            var chip = new RadioButton { Content = label, GroupName = set, Style = (Style)FindResource("TopicChip"), IsChecked = _topic == group };
+            var chip = new RadioButton { Content = label, Tag = group == null ? GuidePictures.Icon("All") : GuidePictures.Icon(group.Value), GroupName = set, Style = (Style)FindResource("TopicChip"), IsChecked = _topic == group };
             chip.Checked += (s, e) => { _topic = group; ShowFound(); };
             return chip;
         }
@@ -112,7 +116,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 var here = recipes.FindAll(r => r.Group == group);
                 if (here.Count == 0)
                     continue;
-                _found.Children.Add(new TextBlock { Text = GuideCatalog.Label(group), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = TitleBrush, Margin = new Thickness(0, 4, 0, 4) });
+                var heading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
+                var icon = GuidePictures.Glyph(GuidePictures.Icon(group), 20);
+                icon.Margin = new Thickness(0, 0, 8, 0);
+                heading.Children.Add(icon);
+                heading.Children.Add(new TextBlock { Text = GuideCatalog.Label(group), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = TitleBrush, VerticalAlignment = VerticalAlignment.Center });
+                _found.Children.Add(heading);
                 if (GuideCatalog.Hint(group) != null)
                     _found.Children.Add(new TextBlock { Text = GuideCatalog.Hint(group), FontSize = 11, Foreground = HintBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
                 var cards = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -134,6 +143,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
         Button Option(GuideRecipe recipe)
         {
             var panel = new StackPanel();
+            // The same height for all, so the titles of a row line up.
+            panel.Children.Add(new Border { Child = GuidePictures.Create(recipe.Id, 48), Height = 48, Margin = new Thickness(0, 0, 0, 6) });
             panel.Children.Add(new TextBlock { Text = recipe.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(new TextBlock { Text = recipe.Hint, FontSize = 11, Foreground = HintBrush, TextWrapping = TextWrapping.Wrap });
             var card = new Button { Content = panel, Tag = recipe.Id, Style = (Style)FindResource("TaskCard") };

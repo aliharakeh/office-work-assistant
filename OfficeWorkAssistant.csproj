@@ -314,6 +314,10 @@
     <Compile Include="Features\Pipeline\GuideWork.cs" />
     <Compile Include="Features\Pipeline\GuideCatalog.cs" />
     <Compile Include="Features\Pipeline\GuideRecipes.cs" />
+    <Compile Include="Features\Pipeline\GuidePictures.cs" />
+    <Compile Include="Features\Pipeline\GuidePictures.List.cs">
+      <DependentUpon>GuidePictures.cs</DependentUpon>
+    </Compile>
     <Compile Include="Features\Pipeline\GuideTotals.cs" />
     <Compile Include="Features\Pipeline\GuideFormulas.cs" />
     <Compile Include="Features\Pipeline\GuideFiles.cs" />

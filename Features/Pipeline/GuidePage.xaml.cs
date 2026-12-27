@@ -135,7 +135,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
             StepList.Children.Clear();
             var source = _session.Source;
             StepList.Children.Add(StepCard(source.Kind == GuideSourceKind.OneFile ? "Your file" : "Your files", source.Describe(),
-                source.Check() == null ? _session.Problem(0) : null, _view == View.File, () => Leave(ShowFile), null));
+                source.Check() == null ? _session.Problem(0) : null, _view == View.File, () => Leave(ShowFile), null,
+                GuidePictures.Icon(source.Kind == GuideSourceKind.Folder ? "folder" : source.Kind == GuideSourceKind.Files ? "files" : _twoFiles ? "two" : "file")));
             if (_session.Table(0) == null)
                 return;
             for (var i = 0; i < _session.Tasks.Count; i++)
@@ -151,13 +152,13 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 tools.Children.Add(SmallButton("Remove", () => Remove(index)));
                 StepList.Children.Add(StepCard((i + 1).ToString(CultureInfo.InvariantCulture) + ". " + TaskTitle(_session.Tasks[i]),
                     GuideWork.Describe(_session.Tasks[i]), _session.Problem(i + 1), _view == View.Task && !_isNew && _index == i,
-                    () => Leave(() => EditTask(index)), tools));
+                    () => Leave(() => EditTask(index)), tools, GuidePictures.Icon(_session.Tasks[i]), Picture(_session.Tasks[i], 36)));
             }
             if (_view == View.Task && _isNew)
-                StepList.Children.Add(StepCard("New step", TaskTitle(_draft), null, true, null, null));
-            StepList.Children.Add(StepCard("+ Add a step", "Do something with the rows or columns.", null, _view == View.Menu, () => Leave(ShowMenu), null));
-            StepList.Children.Add(StepCard("Where the result goes", DescribeSave(), null, _view == View.Save, () => Leave(ShowSave), null));
-            StepList.Children.Add(StepCard("Review and run", "Save it, run it, or open it in Builder.", null, _view == View.Review, () => Leave(ShowReview), null));
+                StepList.Children.Add(StepCard("New step", TaskTitle(_draft), null, true, null, null, GuidePictures.Icon(_draft)));
+            StepList.Children.Add(StepCard("Add a step", "Do something with the rows or columns.", null, _view == View.Menu, () => Leave(ShowMenu), null, GuidePictures.Icon("add")));
+            StepList.Children.Add(StepCard("Where the result goes", DescribeSave(), null, _view == View.Save, () => Leave(ShowSave), null, GuidePictures.Icon("save")));
+            StepList.Children.Add(StepCard("Review and run", "Save it, run it, or open it in Builder.", null, _view == View.Review, () => Leave(ShowReview), null, GuidePictures.Icon("run")));
         }
 
         string DescribeSave()
@@ -172,18 +173,35 @@ namespace OfficeWorkAssistant.Features.Pipeline
             return (save.Mode == SaveStepMode.NewSheet ? "New sheet \"" + save.SheetName + "\" in " : "New file ") + Path.GetFileName(save.Path);
         }
 
-        static Border StepCard(string title, string text, string problem, bool open, Action click, UIElement tools)
+        // The picture of a ready-made option. None once every question is shown: the answers may do something else.
+        static Image Picture(GuideTask task, double height)
+        {
+            return task.Advanced != null || GuideCatalog.Find(task.Recipe) == null ? null : GuidePictures.Create(task.Recipe, height);
+        }
+
+        static Border StepCard(string title, string text, string problem, bool open, Action click, UIElement tools, Geometry icon, Image picture = null)
         {
             var panel = new StackPanel();
             panel.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Foreground = TitleBrush, TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(new TextBlock { Text = text, FontSize = 11, Foreground = HintBrush, TextWrapping = TextWrapping.Wrap });
+            if (picture != null)
+            {
+                picture.Margin = new Thickness(0, 4, 0, 2);
+                panel.Children.Add(picture);
+            }
             if (problem != null)
                 panel.Children.Add(new TextBlock { Text = "Needs fixing: " + problem, FontSize = 11, Foreground = ErrorBrush, TextWrapping = TextWrapping.Wrap });
             if (tools != null)
                 panel.Children.Add(tools);
+            var row = new DockPanel();
+            var glyph = GuidePictures.Glyph(icon, 20);
+            glyph.Margin = new Thickness(0, 0, 8, 0);
+            glyph.VerticalAlignment = VerticalAlignment.Top;
+            row.Children.Add(glyph);
+            row.Children.Add(panel);
             var card = new Border
             {
-                Child = panel,
+                Child = row,
                 Margin = new Thickness(0, 0, 0, 6),
                 Padding = new Thickness(8, 6, 8, 6),
                 BorderThickness = new Thickness(2),
@@ -273,7 +291,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     _twoFiles = x == Start.Two;
                     source.Kind = x == Start.Files ? GuideSourceKind.Files : x == Start.Folder ? GuideSourceKind.Folder : GuideSourceKind.OneFile;
                     SourceChanged();
-                }));
+                }, x => x == Start.One ? "file" : x == Start.Files ? "files" : x == Start.Folder ? "folder" : "two"));
             if (source.Kind == GuideSourceKind.OneFile)
                 RenderOneFile(source.File);
             else
@@ -388,7 +406,8 @@ namespace OfficeWorkAssistant.Features.Pipeline
 
             Ask("What should happen with them?");
             Question.Children.Add(Cards(new[] { LoadFolderOutput.PerFile, LoadFolderOutput.Stacked }, x => x == LoadFolderOutput.PerFile
-                ? "Do the same work on each file" : "Put all their rows into one table", many.Output, x => { many.Output = x; SourceChanged(); }));
+                ? "Do the same work on each file" : "Put all their rows into one table", many.Output, x => { many.Output = x; SourceChanged(); },
+                x => x == LoadFolderOutput.PerFile ? "each" : "together"));
             Question.Children.Add(Text(many.Output == LoadFolderOutput.PerFile ? "Every file gets its own result."
                 : "Columns are matched by their names. You get one result.", HintBrush));
             if (many.Output == LoadFolderOutput.Stacked)
@@ -419,7 +438,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         {
             Ask("Where are the column names?");
             Question.Children.Add(Cards(new[] { 1, 2, 0 }, n => n == 1 ? "In the first row" : n == 0 ? "There are none" : "In another row",
-                current > 1 ? 2 : current, set));
+                current > 1 ? 2 : current, set, n => n == 1 ? "header" : n == 0 ? "noheader" : "headerlower"));
             if (current > 1)
                 Question.Children.Add(HeaderRowBox(current, set));
         }
@@ -559,6 +578,12 @@ namespace OfficeWorkAssistant.Features.Pipeline
                 Question.Children.Add(Text("Fix the step before this one first: " + _session.Problem(_index), ErrorBrush));
                 ShowTable(null, "No result yet");
                 return;
+            }
+            var picture = Picture(_draft, 48);
+            if (picture != null)
+            {
+                picture.Margin = new Thickness(0, 0, 0, 10);
+                Question.Children.Add(picture);
             }
             RenderTask(input);
             // These answers can take several steps.
@@ -718,7 +743,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                         save.Path = _session.Source.SuggestedOutput();
                     _dirty = true;
                     Later(ShowSave);
-                }));
+                }, m => m == SaveStepMode.NewFile ? "newfile" : m == SaveStepMode.NewSheet ? "newsheet" : "update"));
             if (save.Mode == SaveStepMode.UpdateSheet)
                 Question.Children.Add(Text("Only changed values and new columns are written. Rows you removed or sorted stay where they are in the original; " +
                     "to get a shorter or reordered list, save to a new file or sheet.", HintBrush));

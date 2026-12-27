@@ -758,7 +758,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
         }
 
         // Answers to click, one of them chosen.
-        WrapPanel Cards<T>(IList<T> values, Func<T, string> label, T current, Action<T> set)
+        WrapPanel Cards<T>(IList<T> values, Func<T, string> label, T current, Action<T> set, Func<T, string> icon = null)
         {
             var panel = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             string group = Guid.NewGuid().ToString("N");
@@ -770,6 +770,7 @@ namespace OfficeWorkAssistant.Features.Pipeline
                     Content = new TextBlock { Text = label(value), TextWrapping = TextWrapping.Wrap, MaxWidth = 260 },
                     GroupName = group,
                     Style = (Style)FindResource("ChoiceCard"),
+                    Tag = icon == null ? null : GuidePictures.Icon(icon(value)),
                     IsChecked = EqualityComparer<T>.Default.Equals(value, current)
                 };
                 card.Checked += (s, e) => set(value);
